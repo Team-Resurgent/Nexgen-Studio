@@ -1,0 +1,2 @@
+# A song is a header of counted bytes: its line endings are not to be touched.
+*.nxsong binary
