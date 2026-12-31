@@ -1,0 +1,309 @@
+# word, then its syllables, each its sounds joined by dots.
+a ah
+across ah k.r.ao.s
+again ah g.eh.n
+air eh.r
+all ao.l
+alone ax l.ow.n
+am ae.m
+an ae.n
+and ae.n.d
+any ae n.iy
+are aa.r
+as ae.z
+at ae.t
+away ah w.ey
+baby b.ey b.iy
+back b.ae.k
+balloon b.ah l.uw.n
+be b.iy
+beach b.iy.ch
+beautiful b.y.uw t.ah f.ah.l
+begun b.ih g.ah.n
+bells b.eh.l.z
+bends b.eh.n.d.z
+beside b.iy s.ay.d
+bird b.er.d
+blue b.l.uw
+boats b.ow.t.s
+bove b.ah.v
+box b.aa.k.s
+boy b.oy
+break b.r.ey.k
+bright b.r.ay.t
+brings b.r.ih.ng.z
+brother b.r.ah.dh er
+brought b.r.ao.t
+burning b.er.n ih.ng
+but b.ah.t
+by b.ay
+can k.ae.n
+change ch.ey.n.jh
+chips ch.ih.p.s
+chose ch.ow.z
+church ch.er.ch
+city s.ih t.iy
+clear k.l.iy.r
+clouds k.l.aw.d.z
+coin k.oy.n
+cold k.ow.l.d
+come k.ah.m
+coming k.ah m.ih.ng
+cooks k.uh.k.s
+cool k.uw.l
+could k.uh.d
+dance d.ae.n.s
+dark d.aa.r.k
+day d.ey
+do d.uw
+don't d.ow.n.t
+door d.ao.r
+down d.aw.n
+doze d.ow.z
+dream d.r.iy.m
+dreaming d.r.iy m.ih.ng
+each iy.ch
+echoes eh k.ow.z
+else eh.l.s
+end eh.n.d
+evening iy.v n.ih.ng
+every eh.v r.iy
+eyes ay.z
+fade f.ey.d
+fades f.ey.d.z
+falling f.ao l.ih.ng
+far f.aa.r
+farm f.aa.r.m
+fear f.iy.r
+feel f.iy.l
+fills f.ih.l.z
+fire f.ay.er
+fish f.ih.sh
+float f.l.ow.t
+fly f.l.ay
+for f.ao.r
+forever f.er eh v.er
+found f.aw.n.d
+free f.r.iy
+fresh f.r.eh.sh
+friend f.r.eh.n.d
+give g.ih.v
+go g.ow
+gold g.ow.l.d
+good g.uh.d
+grass g.r.ae.s
+green g.r.iy.n
+grows g.r.ow.z
+hall hh.ao.l
+hand hh.ae.n.d
+happiness hh.ae p.iy n.ah.s
+harmony hh.aa.r m.ah n.iy
+have hh.ae.v
+haze hh.ey.z
+he hh.iy
+health hh.eh.l.th
+hear hh.iy.r
+heart hh.aa.r.t
+her hh.er
+here hh.ih.r
+high hh.ay
+hill hh.ih.l
+his hh.ih.z
+hold hh.ow.l.d
+home hh.ow.m
+how hh.aw
+i ay
+i'm ay.m
+if ih.f
+in ih.n
+ing ih.ng
+into ih.n t.uw
+is ih.z
+it ih.t
+it's ih.t.s
+joy jh.oy
+judge jh.ah.jh
+jumped jh.ah.m.p.t
+jury jh.uh r.iy
+just jh.ah.s.t
+keep k.iy.p
+know n.ow
+knows n.ow.z
+la l.aa
+lantern l.ae.n t.er.n
+laughter l.ae.f t.er
+lay l.ey
+leaves l.iy.v.z
+left l.eh.f.t
+let l.eh.t
+life l.ay.f
+light l.ay.t
+lights l.ay.t.s
+like l.ay.k
+line l.ay.n
+long l.ao.ng
+look l.uh.k
+loud l.aw.d
+love l.ah.v
+machines m.ax sh.iy.n.z
+make m.ey.k
+may m.ey
+me m.iy
+measure m.eh.zh er
+mine m.ay.n
+moment m.ow m.ah.n.t
+moon m.uw.n
+more m.ao.r
+morning m.ao.r ih.ng
+mountain m.aw.n t.ah.n
+music m.y.uw z.ih.k
+my m.ay
+na n.aa
+need n.iy.d
+never n.eh v.er
+new n.uw
+night n.ay.t
+no n.ow
+nobody n.ow b.aa d.iy
+not n.aa.t
+nothing n.ah th.ih.ng
+now n.aw
+oak ow.k
+ocean ow sh.ah.n
+of ah.v
+oh ow
+old ow.l.d
+on aa.n
+one w.ah.n
+only ow.n l.iy
+open ow p.ah.n
+or ao.r
+other ah dh.er
+our aw.er
+out aw.t
+over ow v.er
+paper p.ey p.er
+please p.l.iy.z
+pleasure p.l.eh.zh er
+pool p.uw.l
+power p.aw er
+quiet k.w.ay.ah.t
+rain r.ey.n
+reason r.iy z.ah.n
+resurgent r.ih s.er jh.ax.n.t
+ring r.ih.ng
+rise r.ay.z
+river r.ih v.er
+road r.ow.d
+roll r.ow.l
+room r.uw.m
+round r.aw.n.d
+running r.ah.n ih.ng
+safe s.ey.f
+say s.ey
+sea s.iy
+see s.iy
+shadow sh.ae d.ow
+shadows sh.ae d.ow.z
+she sh.iy
+shine sh.ay.n
+shore sh.ao.r
+should sh.uh.d
+show sh.ow
+shows sh.ow.z
+side s.ay.d
+silver s.ih.l v.er
+sing s.ih.ng
+sky s.k.ay
+sleep s.l.iy.p
+slip s.l.ih.p
+slow s.l.ow
+slowly s.l.ow l.iy
+so s.ow
+soft s.ao.f.t
+softly s.ao.f.t l.iy
+some s.ah.m
+something s.ah.m th.ih.ng
+song s.ao.ng
+sound s.aw.n.d
+star s.t.aa.r
+stars s.t.aa.r.z
+stay s.t.ey
+step s.t.eh.p
+stretch s.t.r.eh.ch
+summer s.ah m.er
+sun s.ah.n
+take t.ey.k
+that dh.ae.t
+the dh.ah
+their dh.eh.r
+there dh.eh.r
+there's dh.eh.r.z
+they dh.ey
+thin th.ih.n
+thing th.ih.ng
+this dh.ih.s
+thought th.ao.t
+threads th.r.eh.d.z
+three th.r.iy
+through th.r.uw
+till t.ih.l
+time t.ay.m
+tiny t.ay n.iy
+to t.uw
+together t.uw g.eh dh.er
+tomorrow t.uw m.aa r.ow
+tonight t.ax n.ay.t
+too t.uw
+town t.aw.n
+tree t.r.iy
+true t.r.uw
+turn t.er.n
+two t.uw
+until ah.n t.ih.l
+up ah.p
+us ah.s
+usually y.uw zh.uw ah.l l.iy
+velvet v.eh v.ah.t
+vision v.ih zh.ah.n
+voices v.oy.s ih.z
+wait w.ey.t
+walk w.ao.k
+walking w.ao k.ih.ng
+want w.aa.n.t
+warm w.ao.r.m
+was w.ah.z
+watch w.aa.ch
+watched w.aa.ch.t
+way w.ey
+we w.iy
+we're w.ih.r
+weather w.eh dh.er
+were w.er
+what w.ah.t
+when w.eh.n
+where w.eh.r
+whisper w.ih.s p.er
+who hh.uw
+why w.ay
+wide w.ay.d
+wild w.ay.l.d
+will w.ih.l
+window w.ih.n d.ow
+winds w.ih.n.d.z
+winter w.ih.n t.er
+wish w.ih.sh
+with w.ih.dh
+wood w.uh.d
+word w.er.d
+world w.er.l.d
+would w.uh.d
+yard y.aa.r.d
+yeah y.ae
+yellow y.eh l.ow
+yes y.eh.s
+you y.uw
+you're y.ao.r
+young y.ah.ng
+your y.ao.r
+zebras z.iy b.r.ah.z

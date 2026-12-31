@@ -1,0 +1,3 @@
+[submodule "external/NexgenRedux"]
+	path = external/NexgenRedux
+	url = https://github.com/Team-Resurgent/NexgenRedux.git
