@@ -38,7 +38,14 @@ G5. She is sung when the song is exported (about a minute for a verse the first 
 sounded out by guess: give those in brackets. Credit her wherever the song goes: "Vocal: CHiAKi (DiffSinger),
 https://chiaki.ch". It needs her voicebank and Python with numpy, scipy and onnxruntime.
 
-## Automation
+## Writing helpers
+
+`chords` reports the key and a chord to each bar, worked out from the notes. `suggest` writes a `melody`, `bass`,
+`chords` or `arp` part onto a track, replacing its notes: give `chords` ("Am F C G") and `key` ("A minor") for the first
+part, then leave them out so that later parts follow it. Another `seed`, another take. It is a starting point: listen,
+and edit with `write_notes`.
+
+
 
 `set_automation` with `track` (or `master`), `knob` and `points` of `{bar, beat, value}`. Without `effect` the knob is the
 track's `volume`, `pan` or a swarm knob; with `effect` (the type, e.g. `filter`) it is that effect's knob. The value holds

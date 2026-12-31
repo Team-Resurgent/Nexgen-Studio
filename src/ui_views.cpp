@@ -2,6 +2,7 @@
 #include "gpusynth.h"
 #include "swarm.h"
 #include "singer.h"
+#include "helpers.h"
 #include "synth.h"
 #include "ui_app.h"
 
@@ -693,7 +694,45 @@ namespace studio
         if (voice && button("Lyrics", toolsEnd + 74, y + 3, 56, 20, lyrics)) { lyrics = !lyrics; lyricNote = -1; }
         if (!voice) lyrics = false;
 
-        const float keysW = 46, ruler = y + 26, gy = ruler + 16, velH = 56;
+        // The writing helpers: the key, its guide and chords, and a part written to order.
+        const Mode mode = keyRoot < 0 ? guessKey(song, -1) : Mode{ keyRoot, keyScale };
+        {
+            const float ty = y + 26;
+            if (button("Scale", x + 6, ty, 50, 20, scaleGuide)) scaleGuide = !scaleGuide;
+            if (button(keyRoot < 0 ? "key: auto" : std::string("key: ") + kKeyNames[keyRoot], x + 60, ty, 76, 20)) keyRoot = keyRoot >= 11 ? -1 : keyRoot + 1;
+            if (keyRoot < 0) text(modeName(mode), x + 144, ty + 3, rgb(0xaeb8c4), true);
+            else if (button(kScaleNames[keyScale], x + 140, ty, 116, 20)) keyScale = (keyScale + 1) % static_cast<int>(kScaleCount);
+            if (button("Chord", x + 262, ty, 52, 20, chordStamp)) chordStamp = !chordStamp;
+            const Instrument* in = t.instrument < song.instruments.size() ? &song.instruments[t.instrument] : nullptr;
+            const bool drums = in && (in->kind == "drum" || (in->kind == "sample" && in->preset.compare(0, 4, "128:") == 0));
+            if (in && !drums)
+            {
+                std::string about = t.name + " " + in->preset;
+                for (char& c : about) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+                const auto says = [&](const char* word) { return about.find(word) != std::string::npos; };
+                const int usual = says("bass") ? 1 : in->kind == "cloud" || says("chord") || says("pad") ? 2 : says("arp") ? 3 : 0;
+                const int part = partChoice < 0 ? usual : partChoice;
+                if (button(kParts[part], x + 322, ty, 62, 20)) partChoice = (part + 1) % 4;
+                if (button("Suggest", x + 388, ty, 66, 20))
+                {
+                    std::string json = "{\"track\":";
+                    nx::jsonQuote(json, t.name);
+                    json += std::string(",\"part\":\"") + kParts[part] + "\",\"seed\":" + std::to_string(++takes);
+                    if (keyRoot >= 0) json += std::string(",\"key\":\"") + kKeyNames[keyRoot] + " " + kScaleNames[keyScale] + "\"";
+                    if (run("suggest", json + "}"))
+                    {
+                        if (i < current.size()) current[i] = 0;
+                        rollTrack = -1;
+                        lyricNote = -1;
+                        renderer.resync(song);
+                        message += ". Undo brings the old notes back.";
+                    }
+                    return;
+                }
+            }
+        }
+
+        const float keysW = 46, ruler = y + 50, gy = ruler + 16, velH = 56;
         const float gx = x + keysW, gw = w - keysW - 4, gh = y + h - velH - gy, rh = 13;
         const float velY = gy + gh + 4, velBottom = y + h - 3;
         const u32 length = editLength(i);
@@ -752,7 +791,9 @@ namespace studio
             const float ky = gy + r * rh;
             const int in = k % 12;
             const bool black = in == 1 || in == 3 || in == 6 || in == 8 || in == 10;
-            canvas.rect(gx, ky, gw, rh - 1, rgb(black ? 0x2a3037 : 0x323a43));
+            // With the guide, the key's own notes stand out, its root most.
+            const u32 row = !scaleGuide ? (black ? 0x2a3037 : 0x323a43) : k % 12 == mode.root ? 0x46515d : inScale(mode, k) ? 0x39424c : 0x23272d;
+            canvas.rect(gx, ky, gw, rh - 1, rgb(row));
             canvas.rect(x + 2, ky, keysW - 4, rh - 1, rgb(black ? 0x22262b : 0xcfd6de));
             if (in == 0) text("C" + std::to_string(k / 12 - 1), x + 18, ky - 1, rgb(0x14171c), true);
         }
@@ -827,7 +868,13 @@ namespace studio
                 n.instrument = t.instrument;
                 n.selected = true;
                 keep();
-                notes->push_back(n);
+                if (chordStamp)
+                    for (int k : chordOn(mode, key))
+                    {
+                        n.key = static_cast<float>(std::min(127, k));
+                        notes->push_back(n);
+                    }
+                else notes->push_back(n);
                 notesChanged(i);
                 sound(n);
                 drag = Drag::Draw;
@@ -844,8 +891,10 @@ namespace studio
         {
             // The one just put down, drawn out to the pointer.
             const u32 to = static_cast<u32>(std::max(1.0, std::ceil((unit - grabStart) / snap))) * snap;
+            bool did = false;
             for (Note& n : *notes)
-                if (n.selected && n.length != to) { n.length = to; lastLength = to; notesChanged(i); break; }
+                if (n.selected && n.length != to) { n.length = to; lastLength = to; did = true; }
+            if (did) notesChanged(i);
         }
         if (down && (drag == Drag::Move || drag == Drag::Resize))
         {

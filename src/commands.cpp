@@ -3,6 +3,7 @@
 #include "gpusynth.h"
 #include "swarm.h"
 #include "singer.h"
+#include "helpers.h"
 #include "synth.h"
 #include "vocal.h"
 
@@ -25,6 +26,8 @@ namespace studio
         { "presets", "The built-in synths, drums, voices and effects (with their knobs and ranges).", R"({"type":"object","properties":{}})" },
         { "set_song", "Change tempo, length in bars, name, or the loudness to export at (LUFS).", R"({"type":"object","properties":{"bpm":{"type":"number"},"bars":{"type":"integer"},"name":{"type":"string"},"lufs":{"type":"number"}}})" },
         { "add_track", "Add a track with an instrument: kind synth, drum, voice, cloud (GPU pads), swarm (Murmuration, a flock of GPU voices) or singer (preset chiaki: a DiffSinger voice singing each note's lyric, needs her voicebank and Python) with a preset; soundfont with the .sf2 path and a preset number (see soundfont_presets); or sample with a WAV or Ogg path (played at its own pitch at C4).", R"({"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["synth","drum","voice","sample","cloud","swarm","singer","soundfont"]},"preset":{"type":"string"},"path":{"type":"string"},"volume":{"type":"number","description":"0 to 2"},"pan":{"type":"number","description":"-1 to 1"},"program":{"type":"integer","description":"soundfont: 0 to 127"},"bank":{"type":"integer","description":"soundfont: 0 instruments, 128 drum kits"}},"required":["name","kind"]})" },
+        { "chords", "The song's key and a chord to each bar, worked out from its notes.", R"({"type":"object","properties":{}})" },
+        { "suggest", "Write a melody, bass line, chords or arpeggio to go with the song, in place of the track's notes. The key and chords are worked out from the other tracks unless given. Another seed, another take.", R"({"type":"object","properties":{"track":{"type":"string"},"part":{"type":"string","enum":["melody","bass","chords","arp"]},"chords":{"type":"string","description":"a chord to a bar, going round, e.g. \"Am F C G\""},"key":{"type":"string","description":"e.g. \"A minor\" or \"D dorian\""},"seed":{"type":"integer"}},"required":["track","part"]})" },
         { "soundfont_presets", "What a SoundFont holds: bank, program and name of each.", NX_PATH },
         { "set_swarm", "Turn a swarm track's knobs (each 0 to 1): pull, wander, flock, sync, spread; or change its preset. See presets.", R"({"type":"object","properties":{"track":{"type":"string"},"preset":{"type":"string"},"pull":{"type":"number"},"wander":{"type":"number"},"flock":{"type":"number"},"sync":{"type":"number"},"spread":{"type":"number"}},"required":["track"]})" },
         { "write_notes", "Write notes on a track. bar and beat count from 1 (beat may be fractional, 1 to 4.99); beats is the length in beats; key is a name like C4, F#3, Bb2 or a MIDI number (C4 = 60); velocity 0 to 1; lyric is a syllable for a voice.", R"({"type":"object","properties":{"track":{"type":"string"},"pattern":{"type":"string","description":"write into this pattern of the track (made if new); bar and beat are then within it"},"clear":{"type":"boolean"},"notes":{"type":"array","items":{"type":"object","properties":{"bar":{"type":"integer"},"beat":{"type":"number"},"beats":{"type":"number"},"key":{},"velocity":{"type":"number"},"lyric":{"type":"string"}},"required":["bar"]}}},"required":["track","notes"]})" },
@@ -163,7 +166,7 @@ namespace studio
         bool changes(const std::string& name)
         {
             return name.compare(0, 4, "set_") == 0 || name.compare(0, 6, "write_") == 0 || name == "add_track" || name == "autotune"
-                || name == "make_patterns" || name == "place_clip" || name == "remove_clip";
+                || name == "make_patterns" || name == "suggest" || name == "place_clip" || name == "remove_clip";
         }
 
         bool doCommand(Session& session, const std::string& name, const nx::JsonValue& args, std::string& result);
@@ -404,6 +407,65 @@ namespace studio
             for (const Note& n : notes)
                 if (n.start + n.length > song.length) song.length = (n.start + n.length + kBar - 1) / kBar * kBar;
             result = "wrote " + std::to_string(notes.size()) + " notes; the song is " + say("%.4g", static_cast<double>(song.length) / kBar) + " bars";
+            return true;
+        }
+        if (name == "chords")
+        {
+            const Mode mode = guessKey(song, -1);
+            result = "key: " + modeName(mode) + "\nchords, a bar each:";
+            for (const Chord& c : guessChords(song, mode, -1)) result += " " + chordName(c);
+            return true;
+        }
+        if (name == "suggest")
+        {
+            Track* t = track();
+            if (!t) return no(noTrack);
+            if (t->instrument >= song.instruments.size()) return no("that track has no instrument");
+            const std::string part = str(args, "part");
+            if (std::none_of(std::begin(kParts), std::end(kParts), [&](const char* p) { return part == p; }))
+                return no("part is melody, bass, chords or arp");
+            const int self = static_cast<int>(t - song.tracks.data());
+            Mode mode = guessKey(song, self);
+            const std::string key = str(args, "key");
+            if (!key.empty())
+            {
+                const size_t space = key.find(' ');
+                Chord root;
+                if (space == std::string::npos || !parseChord(key.substr(0, space), root)) return no("key is like \"A minor\"");
+                u32 scale = 0;
+                while (scale < kScaleCount && key.substr(space + 1) != kScaleNames[scale]) scale++;
+                if (scale == kScaleCount) return no("the scales are major, minor, dorian, major pentatonic and minor pentatonic");
+                mode = { root.root, static_cast<int>(scale) };
+            }
+            std::vector<Chord> chords;
+            const std::string named = str(args, "chords");
+            for (size_t at = 0; at < named.size();)
+            {
+                const size_t to = std::min(named.find(' ', at), named.size());
+                if (to > at)
+                {
+                    Chord c;
+                    if (!parseChord(named.substr(at, to - at), c)) return no("there is no chord \"" + named.substr(at, to - at) + "\"");
+                    chords.push_back(c);
+                }
+                at = to + 1;
+            }
+            if (chords.empty()) chords = guessChords(song, mode, self);
+            const u32 bars = std::max(1u, (song.length + kBar - 1) / kBar);
+            std::vector<Note> notes = writePart(part, mode, chords, bars, static_cast<u32>(std::max(0.0, std::min(1e9, num(args, "seed", 1)))));
+            const bool sung = song.instruments[t->instrument].kind == "singer";
+            for (Note& n : notes)
+            {
+                n.instrument = t->instrument;
+                if (sung) n.lyric = "la";
+            }
+            t->patterns.clear();
+            t->clips.clear();
+            t->notes = std::move(notes);
+            sortNotes(*t);
+            result = "wrote the " + part + " part, " + std::to_string(t->notes.size()) + " notes in " + modeName(mode) + ", over";
+            for (size_t i = 0; i < chords.size() && i < 8; i++) result += " " + chordName(chords[i]);
+            if (chords.size() > 8) result += " ...";
             return true;
         }
         if (name == "read_notes")

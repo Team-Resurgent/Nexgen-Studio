@@ -5,6 +5,7 @@
 #include "commands.h"
 #include "engine.h"
 #include "gpusynth.h"
+#include "helpers.h"
 #include "singer.h"
 #include "swarm.h"
 #include "synth.h"
@@ -297,6 +298,47 @@ namespace studio
             check(writeWhole(path, wavBytes(ramp)) && readAudio(path, back, why) && back.size() == 1000 && back.back() != 0,
                 "a WAV is read to its last sample");
             remove(path.c_str());
+        }
+        // The writing helpers: chords named and worked out, and parts that fit them.
+        {
+            Chord c;
+            check(parseChord("F#m7", c) && c.root == 6 && c.tones.size() == 4 && chordName(c) == "F#m7", "a chord is read by its name");
+            check(!parseChord("H", c) && !parseChord("Cx", c), "and only a chord is");
+            check(chordOn({ 0, 0 }, 62) == std::vector<int>({ 62, 65, 69 }), "the chord on D in C major is D minor");
+            const Mode am{ 9, 1 };
+            std::vector<Chord> round;
+            for (const char* name : { "Am", "F", "C", "G" }) { parseChord(name, c); round.push_back(c); }
+            Song song;
+            song.length = kBar * 4;
+            Instrument in;
+            setPreset(in, "synth", "pad");
+            song.instruments.push_back(in);
+            Track t;
+            t.name = "chords";
+            t.notes = writePart("chords", am, round, 4, 1);
+            song.tracks.push_back(t);
+            const Mode found = guessKey(song, -1);
+            check(found.root == 9 && found.scale == 1, "the key is found from the chords: A minor, not C major");
+            std::string names;
+            for (const Chord& g : guessChords(song, am, -1)) names += chordName(g) + " ";
+            check(names == "Am F C G ", "and the chords themselves");
+            for (const char* part : kParts)
+            {
+                const std::vector<Note> notes = writePart(part, am, round, 8, 3);
+                bool fits = !notes.empty();
+                for (const Note& n : notes) fits = fits && inScale(am, static_cast<int>(n.key)) && n.start + n.length <= kBar * 8;
+                check(fits, "a part keeps to the key and the length");
+                const std::vector<Note> again = writePart(part, am, round, 8, 3);
+                check(again.size() == notes.size() && again.back().key == notes.back().key, "the same seed, the same part");
+            }
+            const std::vector<Note> tune = writePart("melody", am, round, 4, 5);
+            std::vector<u32> first, second;
+            for (const Note& n : tune)
+            {
+                if (n.start / kBar == 0) first.push_back(n.length);
+                if (n.start / kBar == 2) second.push_back(n.length);
+            }
+            check(first == second, "a tune's rhythm comes round again");
         }
         // Flown as it plays: asked for at the pace of playing, it keeps up, goes round the loop, and a knob turned is soon
         // heard.

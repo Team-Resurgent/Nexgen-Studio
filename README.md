@@ -127,6 +127,13 @@ others are guessed, unless `cmudict.dict` is put beside the bank.
 Her terms (in the bank's `terms.txt`): credit "Vocal: CHiAKi (DiffSinger)" with any song, do not change the model files
 or her voice, do not share the bank on its own, and tell voice@chiaki.ch if a work that embeds it charges its users.
 
+## Writing helpers
+
+In the piano roll: **Scale** shades the notes outside the key (worked out from the song, or chosen with **key:**),
+**Chord** makes a click put down the key's chord, and **Suggest** writes a melody, bass line, chords or arpeggio to fit
+the other tracks, replacing the channel's notes (**Undo** brings them back). Press it again for another take. The MCP
+commands `chords` and `suggest` do the same.
+
 ## License
 
 GPL-3.0; see [LICENSE](LICENSE). The CHiAKi voicebank is not part of this repository and has its own terms.

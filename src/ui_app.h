@@ -123,6 +123,11 @@ namespace studio
         bool kept = false;            // this gesture's change is in the history
         std::vector<Note> clipboard;
         bool lyrics = false;          // typing a voice's syllables
+        bool scaleGuide = false;      // the roll shades what is out of the key
+        bool chordStamp = false;      // a click puts down a chord
+        int keyRoot = -1, keyScale = 0;   // the key the helpers write in; -1 worked out from the notes
+        int partChoice = -1;          // what Suggest writes; -1 by the track
+        nx::u32 takes = 0;            // another press, another take
         int lyricNote = -1;
         bool lyricFresh = false;
 
