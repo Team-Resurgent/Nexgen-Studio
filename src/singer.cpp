@@ -193,6 +193,8 @@ namespace studio
         const std::string job = mine + ".json", wav = mine + ".wav";
         std::string json = "{\"bank\":";
         nx::jsonQuote(json, bank);
+        json += ",\"dictionary\":";
+        nx::jsonQuote(json, singersFolder());
         json += ",\"cache\":";
         nx::jsonQuote(json, folder);
         char length[64];

@@ -35,7 +35,7 @@ def words():
 
 
 def cmudict(folders):
-    """The CMU pronouncing dictionary, if the user has put cmudict.dict beside the singer."""
+    """The CMU pronouncing dictionary, if the user has put cmudict.dict in the singers folder or beside the bank."""
     known = {}
     for folder in folders:
         path = Path(folder) / "cmudict.dict"
@@ -45,7 +45,8 @@ def cmudict(folders):
             parts = line.split("#")[0].split()
             if len(parts) < 2 or "(" in parts[0]:
                 continue
-            phones = [re.sub(r"\d", "", p).lower() for p in parts[1:]]
+            # An unstressed "ah" is the dull vowel of "the": she has it as "ax".
+            phones = ["ax" if p == "AH0" else re.sub(r"\d", "", p).lower() for p in parts[1:]]
             known[parts[0]] = syllables(phones)
         break
     return known
@@ -310,7 +311,7 @@ def main():
         sys.exit(f"Python needs numpy, scipy and onnxruntime to sing ({e})")
 
     notes = sorted(job["notes"], key=lambda n: (n["start"], -n["key"]))
-    known = cmudict([bank.parent, bank, Path(__file__).parent])
+    known = cmudict([job.get("dictionary", bank.parent), bank.parent, bank, Path(__file__).parent])
     known.update(words())
     guessed = []
     sung = line(notes, pronounce(notes, known, guessed), job["seconds"])

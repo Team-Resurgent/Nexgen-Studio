@@ -122,7 +122,8 @@ She sings the line after each change and it plays when she has it; export waits 
 Studio does not carry the voicebank. Put its folder's path in `Documents\Nexgen Studio\singers\chiaki.txt` (or the
 bank itself in `singers\Chiaki`, or set `NEXGEN_STUDIO_CHIAKI`). Python on the path (or `NEXGEN_STUDIO_PYTHON`) needs
 numpy, scipy and onnxruntime; `singer/chiaki.py` does the singing on the processor. Words come from `singer/words.txt`;
-others are guessed, unless `cmudict.dict` is put beside the bank.
+others are guessed. For ordinary English, put the
+[CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict)'s `cmudict.dict` in `Documents\Nexgen Studio\singers`.
 
 Her terms (in the bank's `terms.txt`): credit "Vocal: CHiAKi (DiffSinger)" with any song, do not change the model files
 or her voice, do not share the bank on its own, and tell voice@chiaki.ch if a work that embeds it charges its users.
