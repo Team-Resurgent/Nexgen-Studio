@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(NexgenStudio LANGUAGES C CXX)
+project(NexgenStudio LANGUAGES C CXX RC)
 
 if(NOT WIN32)
   message(FATAL_ERROR "Nexgen Studio is Windows only for now.")
@@ -29,6 +29,7 @@ target_include_directories(nx_audio BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ov
 add_executable(nexgen-studio
   src/main.cpp src/song.cpp src/modules.cpp src/import.cpp src/synth.cpp src/engine.cpp src/vocal.cpp src/booth.cpp
   src/booth_view.cpp src/commands.cpp src/ui.cpp src/ui_views.cpp src/gpusynth.cpp src/swarm.cpp src/singer.cpp src/helpers.cpp src/selftest.cpp
+  res/nexgen-studio.rc
   ${ENGINE}/tools/cook/xm.cpp ${ENGINE}/tools/cook/sf2.cpp ${ENGINE}/tools/cook/third_party.c)
 set_source_files_properties(${ENGINE}/tools/cook/third_party.c PROPERTIES COMPILE_OPTIONS /w)
 # nx_screens for the machine layer the platform calls (its clipboard and dark title bar).

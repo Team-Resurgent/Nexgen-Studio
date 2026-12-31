@@ -749,6 +749,13 @@ namespace studio
         const bool unseen = !shot.empty() || !script.empty();
         window.hidden = unseen;
         if (!platform->openWindow(window)) return 1;
+        // Its own icon (res/nexgen-studio.rc) on the title bar and the taskbar.
+        for (const WPARAM size : { ICON_SMALL, ICON_BIG })
+        {
+            const int wide = GetSystemMetrics(size == ICON_BIG ? SM_CXICON : SM_CXSMICON);
+            if (HANDLE icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, wide, wide, LR_SHARED))
+                SendMessageW(static_cast<HWND>(platform->nativeWindow()), WM_SETICON, size, reinterpret_cast<LPARAM>(icon));
+        }
         nx::gpu::Device* device = nx::gpu::createDevice(platform->nativeWindow());
         if (!device) return 1;
         int code = 0;

@@ -1,5 +1,7 @@
 # Nexgen Studio
 
+<img src="res/nexgen-studio.png" width="128" alt="Nexgen Studio's icon">
+
 A music studio on the Nexgen engine, for tracks that loop cleanly as Ogg. Windows only for now.
 
 ```
