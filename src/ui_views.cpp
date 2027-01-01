@@ -118,6 +118,8 @@ namespace studio
         return laneTrack < 0 ? nullptr : &song.tracks[static_cast<size_t>(laneTrack)].lanes;
     }
 
+    namespace { constexpr float kMasterRow = 34.0f; }
+
     void App::showLane(int track, int effect, const std::string& knob)
     {
         laneTrack = track;
@@ -125,6 +127,241 @@ namespace studio
         laneKnob = knob;
         lanePoint = -1;
         view = 0;
+    }
+
+    // Each master effect's main knob as it goes along the song (a filter's cutoff, with its sweep), so that turning
+    // it, sweeping it or drawing it is seen.
+    void App::masterRows(float x, float y, float w, float gx, float gw, float px)
+    {
+        Song& song = session.song;
+        for (size_t k = 0; k < song.master.size() && k < 4; k++)
+        {
+            const Effect& e = song.master[k];
+            const EffectKind* kind = effectKind(e.type);
+            if (!kind) continue;
+            // A drawn knob is the one to show; else a filter's cutoff, else the first.
+            const EffectKind::Knob* knob = &kind->knobs[e.type == "filter" ? 1 : 0];
+            const Lane* lane = findLane(e.lanes, knob->name);
+            for (const auto& n : kind->knobs)
+                if (!lane && n.name && findLane(e.lanes, n.name)) { knob = &n; lane = findLane(e.lanes, n.name); }
+            const bool cutoff = strcmp(knob->name, "cutoff") == 0;
+            auto turnedAt = [&](const char* name, double unit, float otherwise) {
+                const Lane* l = findLane(e.lanes, name);
+                const float v = e.get(name, otherwise);
+                return l ? laneValue(*l, unit, v) : v;
+            };
+            bool swept = false;
+            // As the engine plays it: from the cutoff to sweepTo over sweepBars, and round again.
+            auto valueAt = [&](double unit) {
+                float v = turnedAt(knob->name, unit, knob->start);
+                const float to = cutoff ? turnedAt("sweepTo", unit, 0) : 0.0f;
+                if (to > 20)
+                {
+                    const double span = std::max(1.0f, turnedAt("sweepBars", unit, 8)) * kBar;
+                    v *= std::pow(to / v, static_cast<float>(std::fmod(unit, span) / span));
+                    swept = true;
+                }
+                return v;
+            };
+            const float ry = y + k * kMasterRow, tall = kMasterRow - 8;
+            canvas.rect(x + 2, ry, w - 4, kMasterRow - 2, rgb(0x262b31));
+            canvas.clip(gx, ry, gw, kMasterRow);
+            for (float cx = gx; cx < gx + gw; cx += 3)
+            {
+                const double unit = listX + (cx - gx) / px;
+                if (unit > song.length) break;
+                const float v = valueAt(unit);
+                const bool curved = cutoff;
+                float t = curved ? std::log(std::max(knob->low, v) / knob->low) / std::log(knob->high / knob->low) : (v - knob->low) / (knob->high - knob->low);
+                t = std::max(0.0f, std::min(1.0f, t));
+                canvas.rect(cx, ry + 3 + tall * (1 - t), 3, 2, rgb(lane || swept ? 0xd9a05b : 0x8d98a6));
+            }
+            const float head = gx + static_cast<float>(unitsAt(song, renderer.position()) - listX) * px;
+            if (head >= gx && head < gx + gw) canvas.rect(head, ry, 2, kMasterRow - 2, rgb(0xd9a05b));
+            canvas.noClip();
+            const float now = valueAt(unitsAt(song, renderer.position()));
+            char number[48];
+            snprintf(number, sizeof(number), cutoff ? "%s %.0f Hz" : "%s %.3g", knob->name, now);
+            text("master " + e.type, x + 8, ry + 2, rgb(0xf0cf7a), true);
+            text(number, x + 8, ry + 16, rgb(0xaeb8c4), true);
+            if (over(x, ry, w, kMasterRow - 2))
+                hint = lane ? "Drawn by hand, so its slider does nothing. Click the name to edit it, then Clear to give the slider back."
+                     : swept ? "Sweeping: cutoff slides to sweepTo over sweepBars, then starts again. Set sweepTo to off to stop."
+                             : "Steady: move the slider under Effects and this line follows. Click the name to draw it along the song.";
+            if (over(x, ry, gx - x, kMasterRow - 2) && pressed && dragging.empty()) showLane(-1, static_cast<int>(k), knob->name);
+        }
+    }
+
+    // The selected track's sound: what it is, what it looks like and every knob it has.
+    void App::soundView(float x, float y, float w, float h)
+    {
+        Song& song = session.song;
+        canvas.rect(x, y, w, h, rgb(0x2b3138));
+        if (button("Close", x + w - 58, y + 5, 52, 22)) { view = 0; return; }
+        if (selected < 0 || selected >= static_cast<int>(song.tracks.size()) || song.tracks[static_cast<size_t>(selected)].instrument >= song.instruments.size())
+        {
+            text("Click a channel in the rack to edit its sound.", x + 10, y + 10, rgb(0xaeb8c4));
+            return;
+        }
+        Track& t = song.tracks[static_cast<size_t>(selected)];
+        Instrument& in = song.instruments[t.instrument];
+        const bool synth = in.kind == "synth", drum = in.kind == "drum", sample = in.kind == "sample";
+        text(t.name + ": " + in.kind + " " + (sample && in.preset == "wav" ? in.name : in.preset), x + 10, y + 8, rgb(0xffffff), true);
+        const float key = drum ? 60.0f : usualKey(t.notes);
+        float bx = x + w - 58;
+        auto tool = [&](const char* label, float wide, const char* what) {
+            bx -= wide + 4;
+            if (over(bx, y + 5, wide, 22)) hint = what;
+            return button(label, bx, y + 5, wide, 22);
+        };
+        if (tool("Hear", 44, "Plays the sound once (Play must be stopped).")) hear(in, key, "la");
+        if ((synth || drum) && tool("Reset", 48, "Every knob back to how the preset has it."))
+        {
+            session.remember();
+            const std::string kind = in.kind, preset = in.preset;
+            setPreset(in, kind, preset);
+            renderer.seek(song, renderer.position());
+            touched();
+            soundTurned = true;
+        }
+        if (tool("Load WAV...", 88, "Your own recording (WAV or Ogg) becomes this channel's sound. Its notes stay.")) act = "sound-wav";
+        if (sample && !in.samples.empty() && in.samples[0].data)
+        {
+            if (tool("Fade out", 64, "Fades the recording away over its last third.")) changeSample("fade");
+            if (tool("Trim", 40, "Cuts the silence from its start and end.")) changeSample("trim");
+            if (tool("Louder", 54, "As loud as it can go without distorting.")) changeSample("louder");
+            if (tool("Reverse", 58, "Backwards.")) changeSample("reverse");
+        }
+
+        // Its shape: a synth's note flown on the spot, a drum's or a recording's own samples.
+        const float gx = x + 8, gy = y + 32, gw = w - 16, gh = std::min(84.0f, h * 0.25f);
+        canvas.rect(gx, gy, gw, gh, rgb(0x1a1e23));
+        std::string now = std::to_string(selected) + in.kind + in.preset + std::to_string(key) + std::to_string(in.attack) + std::to_string(in.decay)
+            + std::to_string(in.sustain) + std::to_string(in.release);
+        for (const Param& p : in.knobs) now += p.name + std::to_string(p.value);
+        if (!in.samples.empty()) now += std::to_string(reinterpret_cast<size_t>(in.samples[0].data.get()));
+        if (now != shapeOf)
+        {
+            shapeOf = now;
+            shape.clear();
+            if (synth || in.kind == "voice")
+            {
+                shape.assign(kRate, 0.0f);
+                SynthVoice voice;
+                renderSynth(voice, in, key, 0.8f, "la", kRate / 2, shape.data(), static_cast<u32>(shape.size()));
+            }
+            else if (!in.samples.empty() && in.samples[0].data)
+                for (short s : *in.samples[0].data) shape.push_back(s / 32768.0f);
+        }
+        float top = 0.001f;
+        for (float s : shape) top = std::max(top, std::fabs(s));
+        for (float cx = 0; cx < gw && !shape.empty(); cx += 2)
+        {
+            const size_t from = static_cast<size_t>(cx / gw * shape.size()), to = std::min(shape.size(), static_cast<size_t>((cx + 2) / gw * shape.size()) + 1);
+            float low = 0, high = 0;
+            for (size_t i = from; i < to; i++) { low = std::min(low, shape[i]); high = std::max(high, shape[i]); }
+            const float middle = gy + gh / 2, half = (gh / 2 - 3) / std::max(1.0f, top);
+            canvas.rect(gx + cx, middle - high * half, 2, std::max(1.0f, (high - low) * half), rgb(trackColour(static_cast<size_t>(selected))));
+        }
+        if (shape.empty()) text("No shape to draw for this kind of sound.", gx + 8, gy + 8, rgb(0x8d98a6), true);
+
+        const SoundKnob* knobs = synth ? kSynthKnobs : drum ? kDrumKnobs : nullptr;
+        const u32 count = synth ? kSynthKnobCount : drum ? kDrumKnobCount : 0;
+        const float rows = gy + gh + 8, wide = (w - 16) / 3;
+        const u32 down_ = static_cast<u32>(std::max(1.0f, (y + h - rows) / 19.0f));
+        for (u32 i = 0; i < count; i++)
+        {
+            const float sx = x + 8 + (i / down_) * wide, sy = rows + (i % down_) * 19;
+            if (sx >= x + w - 40) break;
+            float v = soundKnob(in, knobs[i].name);
+            const bool curved = std::string(knobs[i].name) == "cutoff" || std::string(knobs[i].name) == "tone";
+            if (over(sx, sy, wide - 6, 16)) hint = std::string(knobs[i].name) + ": " + knobs[i].about + ".";
+            if (slider("k" + std::to_string(selected) + knobs[i].name, knobs[i].name, v, knobs[i].low, knobs[i].high, sx, sy, wide - 6, curved))
+            {
+                setSoundKnob(in, knobs[i].name, v);
+                touched();
+                soundTurned = true;
+            }
+        }
+        if (!count)
+            text(sample ? "A recording: its shape is above, and the buttons change it." : "This kind has its knobs in the panel on the right.",
+                 x + 10, rows, rgb(0xaeb8c4), true);
+        // Tried when the knob is let go, not all the way there.
+        if (soundTurned && !down)
+        {
+            soundTurned = false;
+            hear(in, key, "la");
+        }
+    }
+
+    void App::loadSound(const std::string& path)
+    {
+        Song& song = session.song;
+        if (selected < 0 || selected >= static_cast<int>(song.tracks.size())) return;
+        std::vector<short> mono;
+        std::string why;
+        if (!readAudio(path, mono, why)) { message = why; return; }
+        if (mono.empty()) { message = "There is nothing in that recording."; return; }
+        session.remember();
+        Instrument made;
+        made.kind = "sample";
+        made.preset = "wav";
+        const size_t slash = path.find_last_of("\\/");
+        made.name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+        made.release = static_cast<float>(mono.size()) / kRate;
+        Sample s;
+        s.data = std::make_shared<std::vector<short>>(std::move(mono));
+        made.samples.push_back(std::move(s));
+        // Its own instrument: another track sharing the old one keeps it.
+        Track& t = song.tracks[static_cast<size_t>(selected)];
+        const u16 was_ = t.instrument;
+        song.instruments.push_back(std::move(made));
+        t.instrument = static_cast<u16>(song.instruments.size() - 1);
+        for (Note& n : t.notes)
+            if (n.instrument == was_) n.instrument = t.instrument;
+        for (Pattern& p : t.patterns)
+            for (Note& n : p.notes)
+                if (n.instrument == was_) n.instrument = t.instrument;
+        renderer.seek(song, renderer.position());
+        touched();
+        hear(song.instruments.back(), 60);
+        message = t.name + " now plays " + song.instruments.back().name + ". Undo goes back.";
+    }
+
+    void App::changeSample(const std::string& how)
+    {
+        Song& song = session.song;
+        Instrument& in = song.instruments[song.tracks[static_cast<size_t>(selected)].instrument];
+        if (in.samples.empty() || !in.samples[0].data) return;
+        // A copy changed: what Undo goes back to keeps the old one.
+        std::vector<short> data = *in.samples[0].data;
+        if (how == "reverse") std::reverse(data.begin(), data.end());
+        else if (how == "louder")
+        {
+            int top = 1;
+            for (short s : data) top = std::max(top, std::abs(static_cast<int>(s)));
+            for (short& s : data) s = static_cast<short>(s * 32000 / top);
+        }
+        else if (how == "fade")
+        {
+            const size_t from = data.size() * 2 / 3;
+            for (size_t i = from; i < data.size(); i++) data[i] = static_cast<short>(data[i] * static_cast<float>(data.size() - i) / static_cast<float>(data.size() - from));
+        }
+        else if (how == "trim")
+        {
+            size_t from = 0, to = data.size();
+            while (from < to && std::abs(static_cast<int>(data[from])) < 250) from++;
+            while (to > from && std::abs(static_cast<int>(data[to - 1])) < 250) to--;
+            if (from >= to) { message = "It is all silence."; return; }
+            data = std::vector<short>(data.begin() + from, data.begin() + to);
+        }
+        session.remember();
+        in.release = static_cast<float>(data.size()) / kRate;
+        in.samples[0].loopStart = in.samples[0].loopLength = 0;
+        in.samples[0].data = std::make_shared<std::vector<short>>(std::move(data));
+        renderer.seek(song, renderer.position());
+        touched();
+        soundTurned = true;
     }
 
     // The strip under the playlist: a knob's value drawn along the song.
@@ -178,9 +415,9 @@ namespace studio
         while (at < lanes->size() && (*lanes)[at].knob != laneKnob) at++;
         const bool exists = at < lanes->size();
         char number[24];
-        snprintf(number, sizeof(number), "%.3g", high);
+        snprintf(number, sizeof(number), fabsf(high) >= 100 ? "%.0f" : "%.3g", high);
         text(number, x + 8, top, rgb(0x8d98a6), true);
-        snprintf(number, sizeof(number), "%.3g", low);
+        snprintf(number, sizeof(number), fabsf(low) >= 100 ? "%.0f" : "%.3g", low);
         text(number, x + 8, top + tall - 12, rgb(0x8d98a6), true);
 
         canvas.clip(gx, top - 4, gw, tall + 8);
@@ -286,9 +523,29 @@ namespace studio
         if (playing) page = static_cast<int>(unitsAt(song, renderer.position())) / static_cast<int>(kBar);
         page = std::max(0, std::min(page, bars - 1));
         text("Channel rack", x + 8, y + 5, rgb(0xffffff), true);
-        if (button("<", x + w - 130, y + 3, 24, 20)) page = std::max(0, page - 1);
+        // The bar shown, by itself: round and round until stopped, and it goes where < and > go.
+        auto loops = [&](int bar) { return renderer.loopStart == bar * kBar && renderer.loopEnd == (bar + 1) * kBar; };
+        auto loop = [&](int bar) {
+            renderer.loopStart = bar * kBar;
+            renderer.loopEnd = (bar + 1) * kBar;
+            renderer.seek(song, framesAt(song, bar * static_cast<double>(kBar)));
+        };
+        auto turn = [&](int to) {
+            const bool was = loops(page);
+            page = std::max(0, std::min(to, bars - 1));
+            if (was && !loops(page)) { loop(page); message = "Looping bar " + std::to_string(page + 1) + "."; }
+        };
+        const bool sounding = playing && loops(page);
+        if (button(sounding ? "Stop bar" : "Play bar", x + w - 214, y + 3, 76, 20, sounding))
+        {
+            if (sounding) renderer.loopStart = renderer.loopEnd = 0;
+            else loop(page);
+            if (sounding || !playing) act = "play";
+            message = sounding ? "Playing the whole song again." : "Looping bar " + std::to_string(page + 1) + ".";
+        }
+        if (button("<", x + w - 130, y + 3, 24, 20)) turn(page - 1);
         text("bar " + std::to_string(page + 1), x + w - 96, y + 5, rgb(0xe6eaf0), true);
-        if (button(">", x + w - 32, y + 3, 24, 20)) page = std::min(bars - 1, page + 1);
+        if (button(">", x + w - 32, y + 3, 24, 20)) turn(page + 1);
 
         const float rowH = 27, listY = y + 28, listH = h - 28 - 30;
         if (over(x, listY, w, listH)) rackScroll -= wheel * 30;
@@ -442,7 +699,9 @@ namespace studio
 
         const float laneH = laneKnob.empty() ? 0.0f : std::min(150.0f, h * 0.45f);
         const float full = h;
-        h -= laneH;
+        // The master's effects, a thin row each, while no knob's strip is open.
+        const float rowsH = laneKnob.empty() ? std::min<size_t>(4, song.master.size()) * kMasterRow : 0.0f;
+        h -= laneH + rowsH;
         const float labelW = 92, ruler = y + 26, gridY = ruler + 16, gridH = y + h - gridY;
         const float gx = x + labelW, gw = w - labelW - 4;
         const float rowH = 42;
@@ -476,7 +735,46 @@ namespace studio
             if (bar < song.length / kBar && (four || kBar * px > 30)) text(std::to_string(bar + 1), bx + 3, ruler + 1, rgb(0x8d98a6), true);
         }
         canvas.noClip();
-        if (over(gx, ruler, gw, 16) && pressed) renderer.seek(song, framesAt(song, std::max(0.0, std::min(unit, song.length - 1.0))));
+        // On the ruler: a click jumps there, a drag marks bars to go round, a right-click lets them go.
+        {
+            const double here = std::max(0.0, std::min(unit, song.length - 1.0));
+            if (over(gx, ruler, gw, 16))
+            {
+                hint = "Click to jump there. Drag along the bars to loop that section; right-click to play the whole song again.";
+                if (pressed && dragging.empty())
+                {
+                    drag = Drag::Loop;
+                    grabUnit = static_cast<float>(here);
+                    renderer.seek(song, framesAt(song, here));
+                }
+                if (rightPressed && renderer.loopEnd > renderer.loopStart)
+                {
+                    renderer.loopStart = renderer.loopEnd = 0;
+                    message = "Playing the whole song again.";
+                }
+            }
+            if (drag == Drag::Loop && down && std::fabs(here - grabUnit) * px > 6)
+            {
+                const u32 a = static_cast<u32>(std::min<double>(here, grabUnit)) / kBar;
+                const u32 b = static_cast<u32>(std::max<double>(here, grabUnit)) / kBar + 1;
+                if (renderer.loopStart != a * kBar || renderer.loopEnd != b * kBar)
+                {
+                    renderer.loopStart = a * kBar;
+                    renderer.loopEnd = b * kBar;
+                    renderer.seek(song, framesAt(song, a * static_cast<double>(kBar)));
+                    message = a + 1 == b ? "Looping bar " + std::to_string(b) + "." : "Looping bars " + std::to_string(a + 1) + " to " + std::to_string(b) + ".";
+                }
+            }
+            if (renderer.loopEnd > renderer.loopStart)
+            {
+                const float from = std::max(gx, at(renderer.loopStart)), to = std::min(gx + gw, at(renderer.loopEnd));
+                if (to > from)
+                {
+                    canvas.rect(from, ruler + 11, to - from, 5, rgb(0x8fd16a));
+                    canvas.rect(from, gridY, to - from, gridH, rgb(0x8fd16a, 0.07f));
+                }
+            }
+        }
 
         canvas.clip(x, gridY, w, gridH);
         const bool inside = over(x, gridY, w, gridH) && dragging.empty();
@@ -667,6 +965,7 @@ namespace studio
         canvas.noClip();
         const float head = at(unitsAt(song, renderer.position()));
         if (head >= gx && head < gx + gw) canvas.rect(head, ruler, 2, y + h - ruler, rgb(0xd9a05b));
+        if (rowsH > 0) masterRows(x, y + full - rowsH, w, gx, gw, px);
         if (laneH > 0) automation(x, y + full - laneH, w, laneH, gx, gw, px);
     }
 
@@ -1130,7 +1429,10 @@ namespace studio
             }
             canvas.roundRect(panX, y + 52, panW, 10, 3, rgb(0x1a1e23));
             const float middle = panX + panW / 2;
-            canvas.rect(std::min(middle, middle + t.pan * panW / 2), y + 52, fabsf(t.pan) * panW / 2 + 2, 10, rgb(0x6d8ab5));
+            // A mark at the middle growing to one side, and never past the ends of its slot.
+            const float to = middle + std::max(-1.0f, std::min(1.0f, t.pan)) * panW / 2;
+            const float left = std::min(middle - 1, to), right = std::min(panX + panW, std::max(middle + 1, to));
+            canvas.rect(left, y + 52, right - left, 10, rgb(0x6d8ab5));
             if (fader(id, t.volume, 0, 2, sx + 8, faderY, 24, faderH)) touched();
             canvas.rect(sx + 4, faderY + faderH / 2, 4, 1, rgb(0x8d98a6));
             meter(sx, playing ? renderer.peak(i) * t.volume : 0);
@@ -1165,7 +1467,7 @@ namespace studio
                     : in.kind == "cloud" ? kClouds : in.kind == "swarm" ? kSwarms : in.kind == "singer" ? kSingers : nullptr;
                 const u32 count = in.kind == "synth" ? kSynthCount : in.kind == "drum" ? kDrumCount : in.kind == "voice" ? kVoiceCount
                     : in.kind == "cloud" ? kCloudCount : in.kind == "singer" ? kSingerCount : kSwarmCount;
-                const bool fromFont = in.kind == "sample" && !in.preset.empty();
+                const bool fromFont = in.kind == "sample" && in.preset.find(':') != std::string::npos;
                 const std::string kindName = in.kind == "cloud" ? "GPU pad" : in.kind == "swarm" ? (flocks.failed() ? "flock" : "live flock") : fromFont ? "SoundFont" : in.kind;
                 text(kindName + ": " + (list ? in.preset : in.name).substr(0, 22), px, py + 3, rgb(0xffffff), true);
                 if (fromFont && !fontList.empty())
@@ -1217,12 +1519,14 @@ namespace studio
                 }
                 if (button("vol ~", px + 100, py, 52, 20, findLane(t.lanes, "volume") != nullptr)) showLane(selected, -1, "volume");
                 if (button("pan ~", px + 156, py, 52, 20, findLane(t.lanes, "pan") != nullptr)) showLane(selected, -1, "pan");
+                if (button("Edit", px + 212, py, 58, 20, view == 4)) view = view == 4 ? 0 : 4;
                 py += 26;
                 if (in.kind == "singer")
                 {
                     // Her terms: the credit is shown where she is used.
-                    text("Vocal: CHiAKi (DiffSinger) v1.8.3", px, py, rgb(0xaeb8c4), true);
-                    text("https://chiaki.ch - credit her in songs", px, py + 14, rgb(0xaeb8c4), true);
+                    const bool ours = in.preset == "nexgen";
+                    text(ours ? "Nexgen voice, learned from CHiAKi" : "Vocal: CHiAKi (DiffSinger) v1.8.3", px, py, rgb(0xaeb8c4), true);
+                    text(ours ? "chiaki.ch - credit her; no selling" : "https://chiaki.ch - credit her in songs", px, py + 14, rgb(0xaeb8c4), true);
                     text(singerBank().empty() ? "Her voicebank was not found." : "A lyric to a note: Lyrics, in the roll.", px, py + 28, rgb(0xd9a05b), true);
                     py += 48;
                 }
@@ -1286,7 +1590,8 @@ namespace studio
                 const bool curved = strcmp(knob.name, "cutoff") == 0;
                 if (slider("e" + std::to_string(selected) + "." + std::to_string(k) + knob.name, knob.name, v, knob.low, knob.high, px, py, pw - 24, curved))
                 {
-                    e.set(knob.name, v);
+                    // A filter's mode is one of three, not something between.
+                    e.set(knob.name, strcmp(knob.name, "mode") == 0 ? std::floor(v + 0.5f) : v);
                     touched();
                 }
                 if (button("~", px + pw - 20, py - 1, 20, 18, findLane(e.lanes, knob.name) != nullptr)) showLane(selected, static_cast<int>(k), knob.name);

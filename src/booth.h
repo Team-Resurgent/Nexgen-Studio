@@ -34,6 +34,8 @@ namespace studio
     extern const char* const kPhones[];
     extern const u32 kPhoneCount;
 
+    // A note to take the pitch from.
+    std::vector<float> toneSound(float key, float seconds);
     // Mono at kRate. clicks counts the beats in; notes plays what is to be sung.
     std::vector<float> guideSound(const Exercise& e, bool clicks, bool notes);
 
@@ -47,6 +49,10 @@ namespace studio
         std::string says;                           // what is wrong, or "Good take."
     };
     TakeReport lookAtTake(const Exercise& e, const std::vector<short>& take);
+
+    // A take as it might have been: each note moved onto the one asked for, in the octave it was sung in, and a quiet
+    // one brought up. For listening to; what is kept is what was sung.
+    std::vector<short> tuneTake(const Exercise& e, const std::vector<short>& take);
 
     // Where voices are kept: NEXGEN_STUDIO_VOICES, or "Nexgen Studio\voices" in the user's documents.
     std::string voicesFolder();

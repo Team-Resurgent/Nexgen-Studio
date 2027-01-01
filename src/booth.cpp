@@ -199,6 +199,19 @@ namespace studio
         return out;
     }
 
+    std::vector<float> toneSound(float key, float seconds)
+    {
+        std::vector<float> out(static_cast<size_t>(std::max(0.0f, seconds) * kRate), 0.0f);
+        const double hz = 440 * std::pow(2.0, (key - 69) / 12.0), twoPi = 6.283185307179586;
+        for (size_t i = 0; i < out.size(); i++)
+        {
+            const float edge = std::min(1.0f, std::min(i, out.size() - i) / (kRate * 0.03f));
+            const double t = static_cast<double>(i) / kRate;
+            out[i] = static_cast<float>(edge * 0.14 * (std::sin(twoPi * hz * t) + 0.35 * std::sin(twoPi * 2 * hz * t) + 0.15 * std::sin(twoPi * 3 * hz * t)));
+        }
+        return out;
+    }
+
     std::vector<float> guideSound(const Exercise& e, bool clicks, bool notes)
     {
         std::vector<float> out(static_cast<size_t>(e.length() * kRate), 0.0f);
@@ -221,6 +234,38 @@ namespace studio
                 out[from + i] += static_cast<float>(edge * 0.14 * (std::sin(twoPi * hz * t) + 0.35 * std::sin(twoPi * 2 * hz * t) + 0.15 * std::sin(twoPi * 3 * hz * t)));
             }
         }
+        return out;
+    }
+
+    std::vector<short> tuneTake(const Exercise& e, const std::vector<short>& take)
+    {
+        std::vector<float> pitch, ratio;
+        float shift = 0;
+        bool singing = false;
+        for (size_t at = 0; at < take.size(); at += kPitchHop)
+        {
+            const float hz = pitchAt(take, at), t = static_cast<float>(at) / kRate - 0.15f;    // as late as a singer is
+            pitch.push_back(hz);
+            if (hz > 0 && !e.notes.empty())
+            {
+                // The note of the moment, or the one last begun.
+                const SungNote* meant = &e.notes[0];
+                for (const SungNote& n : e.notes)
+                    if (t >= n.start - 0.05f) meant = &n;
+                float off = meant->key - (69 + 12 * std::log2(hz / 440));
+                off -= 12 * std::floor(off / 12 + 0.5f);
+                shift = singing ? shift + (off - shift) * 0.35f : off;     // at once as a voice begins, then smoothly
+            }
+            singing = hz > 0;
+            ratio.push_back(std::pow(2.0f, shift / 12));
+        }
+        std::vector<short> out = shiftPitch(take, pitch, ratio);
+        int top = 0;
+        for (short s : out) top = std::max(top, std::abs(static_cast<int>(s)));
+        // Up to -1 dB, but no more than 20 times: an empty take's hiss is left as it is.
+        const float gain = top > 300 ? std::min(20.0f, 0.89f * 32767 / top) : 1.0f;
+        if (gain > 1)
+            for (short& s : out) s = static_cast<short>(s * gain);
         return out;
     }
 

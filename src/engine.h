@@ -36,6 +36,8 @@ namespace studio
         // master false leaves out the master's effects.
         void render(const Song& song, float* stereo, u32 frames, bool master = true);
         double position() const { return m_position; }
+        // A section played round and round, in units; the end at or before the start for none (the whole song).
+        u32 loopStart = 0, loopEnd = 0;
         float peak(size_t track) const;
         // The master gain: what brings the song to its loudness.
         float gain = 1;

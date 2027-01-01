@@ -10,6 +10,8 @@
 
 namespace studio
 {
+    namespace { constexpr size_t kHop = kPitchHop; }
+
     bool readAudio(const std::string& path, std::vector<short>& mono, std::string& why)
     {
         std::string bytes;
@@ -103,11 +105,8 @@ namespace studio
         }
     }
 
-    // Pitch-synchronous overlap-add: two periods at a time, windowed, laid down again closer or further apart, so the
-    // pitch moves and the voice's character and length stay.
     std::vector<short> autotune(const std::vector<short>& x, int key, const std::string& scale, float strength, float glide)
     {
-        constexpr size_t kHop = 480;
         const size_t n = x.size();
         if (n < 8192) return x;
         std::vector<float> pitch, ratio;
@@ -124,6 +123,15 @@ namespace studio
             shift += (want - shift) * (1 - 0.95f * std::max(0.0f, std::min(1.0f, glide)));
             ratio.push_back(powf(2.0f, shift / 12));
         }
+        return shiftPitch(x, pitch, ratio);
+    }
+
+    // Pitch-synchronous overlap-add: two periods at a time, windowed, laid down again closer or further apart, so the
+    // pitch moves and the voice's character and length stay.
+    std::vector<short> shiftPitch(const std::vector<short>& x, const std::vector<float>& pitch, const std::vector<float>& ratio)
+    {
+        const size_t n = x.size();
+        if (n < 8192 || pitch.empty() || ratio.empty()) return x;
         auto periodAt = [&](size_t at) {
             const float f = pitch[std::min(pitch.size() - 1, at / kHop)];
             return f > 0 ? static_cast<double>(kRate) / f : 240.0;

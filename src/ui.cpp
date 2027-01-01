@@ -2,6 +2,7 @@
 
 #include "swarm.h"
 #include "singer.h"
+#include "compose.h"
 #include "synth.h"
 #include "ui_app.h"
 #include "vocal.h"
@@ -161,7 +162,7 @@ namespace studio
         for (const Track& t : copy.tracks)
             if (t.instrument < copy.instruments.size() && copy.instruments[t.instrument].kind == "singer" && !t.notes.empty()
                 && (!t.baked || t.bakedKey != singerKey(copy, t))) singing = true;
-        if (singing) message = "CHiAKi is learning the line: it plays when she has it.";
+        if (singing) message = "The singer is learning the line: it plays when it is ready.";
         worker = std::thread([this, singing, copy = std::move(copy)] {
             // The flocks first, handed to the playing as soon as they are flown.
             Song flown = copy;
@@ -181,7 +182,7 @@ namespace studio
             if (singing)
             {
                 const std::string why = singerProblem();
-                message = !why.empty() ? why : !singerRemark().empty() ? singerRemark() : "CHiAKi has the line.";
+                message = !why.empty() ? why : !singerRemark().empty() ? singerRemark() : "The singer has the line.";
             }
             renderer.gain = a.gain;
             lufs = a.lufs;
@@ -200,6 +201,8 @@ namespace studio
         if (ok && (name == "open" || name == "new_song"))
         {
             renderer.reset();
+            renderer.loopStart = renderer.loopEnd = 0;
+            written.clear();
             current.clear();
             laneKnob.clear();
             selected = 0;
@@ -321,14 +324,21 @@ namespace studio
         {
             const float v = toValue(std::max(0.0f, std::min(1.0f, (mx - x) / w)));
             moved = v != value;
-            if (moved) keep();
+            // The tune helper's knobs are not the song's: turning one is nothing to undo.
+            if (moved && id != "busy" && id != "jumps") keep();
             value = v;
         }
         const float t = curved ? logf(std::max(low, value) / low) / logf(high / low) : (value - low) / (high - low);
         canvas.roundRect(x, y, w, h, 3, rgb(0x1a1e23));
         canvas.roundRect(x, y, std::max(3.0f, w * std::max(0.0f, std::min(1.0f, t))), h, 3, rgb(dragging == id ? 0x6d8ab5 : 0x50678a));
         char number[32];
-        snprintf(number, sizeof(number), "%.3g", value);
+        static const char* const kModes[] = { "low-pass", "high-pass", "band-pass" };
+        if (label.size() >= 4 && label.compare(label.size() - 4, 4, "wave") == 0)
+            snprintf(number, sizeof(number), "%s", kWaves[std::max(0, std::min(static_cast<int>(kWaveCount) - 1, static_cast<int>(value + 0.5f)))]);
+        else if (label == "mode") snprintf(number, sizeof(number), "%s", kModes[std::max(0, std::min(2, static_cast<int>(value + 0.5f)))]);
+        else if (label == "sweepTo" && value <= 20) snprintf(number, sizeof(number), "off");
+        else if (label == "cutoff" || label == "sweepTo" || label == "tone") snprintf(number, sizeof(number), "%.0f Hz", value);
+        else snprintf(number, sizeof(number), fabsf(value) >= 100 ? "%.0f" : "%.3g", value);
         text(label.empty() ? number : label + "  " + number, x + 4, y + 1, rgb(0xe6eaf0), true);
         return moved;
     }
@@ -372,6 +382,8 @@ namespace studio
         tool(recording ? "Stop rec" : "Record", 74, "record", recording);
         tool("Add vocal WAV...", 112, "wav");
         tool("Voice booth", 90, "booth", view == 3);
+        if (button("Tune helper", x, y, 88, 30, composing)) { composing = !composing; picking = false; }
+        x += 93;
         x += 14;
         tool("Undo", 50, "undo");
         tool("Redo", 50, "redo");
@@ -404,6 +416,252 @@ namespace studio
         if (button("Effects", x + 350, y, 70, 30, showEffects)) showEffects = !showEffects;
     }
 
+    // A tune of a type written from rules and chance, and any part of it written again until it suits.
+    void App::composer(float width, float y)
+    {
+        canvas.rect(0, y, width, 76, rgb(0x333a43));
+        float x = 8;
+        const float by = y + 6;
+        const std::string style = kStyles[composeStyle];
+        const std::vector<std::string> all = { "kick", "snare", "hat", "bass", "chords", "melody" };
+        const std::vector<std::string> drumParts = { "kick", "snare", "hat" };
+        // True to go ahead: nothing of the user's is in the way, or this is the second press.
+        auto sure = [&](const char* what, const std::vector<std::string>& parts) {
+            const std::string mine = yours(parts);
+            if (mine.empty() || (asking == what && platform->seconds() - askedAt < 5)) { asking.clear(); return true; }
+            asking = what;
+            askedAt = platform->seconds();
+            message = "This writes over your " + mine + ". Press it again to go ahead (Undo brings it back), or Save first.";
+            return false;
+        };
+        if (!asking.empty() && platform->seconds() - askedAt >= 5) asking.clear();
+        auto named = [&](const char* id, const char* label) { return asking == id ? std::string("Sure?") : std::string(label); };
+        auto write = [&](const char* part, int beat, bool wholeSong = false) {
+            std::string json = "{\"style\":\"" + style + "\",\"seed\":" + std::to_string(++composeTake);
+            char knobs[96];
+            snprintf(knobs, sizeof(knobs), ",\"busy\":%.2f,\"jumps\":%.2f,\"bars\":%u", composeBusy, composeJumps,
+                (session.song.length / kBar == 16 ? 16u : 8u));
+            json += knobs;
+            if (*part) json += std::string(",\"part\":\"") + part + "\"";
+            if (wholeSong) json += ",\"song\":true";
+            if (beat >= 0) json += ",\"beat\":" + std::to_string(beat + 1);
+            if (run("compose", json + "}"))
+            {
+                if (!*part) wrote(all);
+                else if (std::string(part) == "drums") wrote(drumParts);
+                else wrote({ part });
+                current.assign(session.song.tracks.size(), 0);
+                rollTrack = -1;
+                lyricNote = -1;
+                renderer.resync(session.song);
+                message += ". Undo goes back.";
+            }
+        };
+        auto explain = [&](float left, float w, const char* what) {
+            if (over(left, by, w, 26)) hint = what;
+        };
+        explain(x, 160, "The type of tune. Click to see them all, choose one, then New tune or Full song.");
+        if (button(style + "  v", x, by, 160, 26, picking)) picking = !picking;
+        x += 168;
+        if (over(x, by, 110, 26)) hint = "busy: how many notes the melody and bass have.";
+        if (over(x + 116, by, 110, 26)) hint = "jumps: 0 the melody moves step by step, 1 it leaps about.";
+        slider("busy", "busy", composeBusy, 0, 1, x, by + 5, 110);
+        x += 116;
+        slider("jumps", "jumps", composeJumps, 0, 1, x, by + 5, 110);
+        x += 118;
+        explain(x, 80, "Writes a whole new tune: drums, bass, chords and melody, at the type's speed.");
+        if (button(named("new", "New tune"), x, by, 80, 26, asking == "new", 0x50678a) && sure("new", all)) write("", -1);
+        x += 86;
+        explain(x, 80, "Writes a whole song: intro, verse, chorus, verse, chorus, bridge, chorus, outro.");
+        if (button(named("full", "Full song"), x, by, 80, 26, asking == "full", 0x50678a) && sure("full", all)) write("", -1, true);
+        x += 92;
+        text("rewrite only:", x, by + 6, rgb(0xaeb8c4), true);
+        x += 84;
+        explain(x, 48, "Keeps everything else and writes a different bass line.");
+        explain(x + 52, 58, "Keeps everything else and plays the same chords another way.");
+        explain(x + 114, 60, "Keeps everything else and writes a different melody.");
+        if (button(named("bass", "Bass"), x, by, 48, 26, asking == "bass") && sure("bass", { "bass" })) write("bass", -1);
+        if (button(named("chords", "Chords"), x + 52, by, 58, 26, asking == "chords") && sure("chords", { "chords" })) write("chords", -1);
+        if (button(named("melody", "Melody"), x + 114, by, 60, 26, asking == "melody") && sure("melody", { "melody" })) write("melody", -1);
+        x += 186;
+        explain(x, 120, "Keeps everything else and swaps the drums for the type's next beat (it has three).");
+        if (button(named("drums", "Next drum beat"), x, by, 120, 26, asking == "drums") && sure("drums", drumParts))
+        {
+            write("drums", composeBeat);
+            composeBeat = (composeBeat + 1) % static_cast<int>(kBeatCount);
+        }
+        x += 132;
+        explain(x, 72, "Opens the song's words to write in. Save them, then press Sing.");
+        if (button("Words...", x, by, 72, 26)) openWords();
+        explain(x + 76, 60, "Our voice sings your words over this song. The melody track is muted.");
+        if (button(named("sing", "Sing"), x + 76, by, 60, 26, asking == "sing", 0x50678a) && sure("sing", { "vocal" }))
+        {
+            if (run("sing_words", "{\"seed\":" + std::to_string(++composeTake) + "}"))
+            {
+                wrote({ "vocal" });
+                current.assign(session.song.tracks.size(), 0);
+                rollTrack = -1;
+                lyricNote = -1;
+                renderer.resync(session.song);
+                message += ". Press Play when it has sung.";
+            }
+        }
+
+        // The sounds: each part's instrument, changed here without touching its notes.
+        const float row = by + 36;
+        x = 8;
+        text("sounds:", x, row + 6, rgb(0xaeb8c4), true);
+        x += 52;
+        for (const char* part : { "kick", "snare", "hat", "bass", "chords", "melody" })
+        {
+            const int at = findTrack(session.song, part);
+            std::string label = std::string(part) + ": -";
+            if (at >= 0)
+            {
+                const u16 which = session.song.tracks[static_cast<size_t>(at)].instrument;
+                if (which < session.song.instruments.size()) label = std::string(part) + ": " + session.song.instruments[which].preset;
+            }
+            const bool hover = over(x, row, 128, 26);
+            if (hover) hint = at < 0 ? "Press New tune first: then each part's sound can be changed here."
+                                     : "Click for the next sound, right-click to go back. The notes stay as they are.";
+            const bool clicked = button(label, x, row, 128, 26);
+            if (at >= 0 && (clicked || (hover && rightPressed))) swapSound(at, !clicked);
+            x += 134;
+        }
+    }
+
+    nx::u64 App::fingerprint(const std::string& part) const
+    {
+        const Song& s = session.song;
+        const int at = findTrack(s, part);
+        if (at < 0) return 0;
+        const Track& t = s.tracks[static_cast<size_t>(at)];
+        bool any = !t.notes.empty();
+        nx::u64 hash = 1469598103934665603ull;
+        auto mix = [&](double v) { hash = (hash ^ static_cast<nx::u64>(static_cast<long long>(v * 1000))) * 1099511628211ull; };
+        auto notes = [&](const std::vector<Note>& list) {
+            for (const Note& n : list) { mix(n.start); mix(n.length); mix(n.key); mix(n.velocity); }
+        };
+        notes(t.notes);
+        for (const Pattern& p : t.patterns) { mix(p.length); notes(p.notes); any = any || !p.notes.empty(); }
+        for (const Clip& c : t.clips) { mix(c.start); mix(c.pattern); }
+        if (t.instrument < s.instruments.size())
+        {
+            const Instrument& in = s.instruments[t.instrument];
+            for (char c : in.kind + in.preset) mix(c);
+            mix(in.attack); mix(in.decay); mix(in.sustain); mix(in.release);
+            for (const Param& p : in.knobs) mix(p.value);
+        }
+        for (const Effect& e : t.effects)
+            for (const Param& p : e.params) mix(p.value);
+        // A part with nothing in it is no one's work.
+        return any ? hash : 0;
+    }
+
+    std::string App::yours(const std::vector<std::string>& parts) const
+    {
+        std::string out;
+        for (const std::string& part : parts)
+        {
+            const nx::u64 now = fingerprint(part);
+            const auto it = written.find(part);
+            if (now && (it == written.end() || it->second != now)) out += (out.empty() ? "" : ", ") + part;
+        }
+        return out;
+    }
+
+    void App::wrote(const std::vector<std::string>& parts)
+    {
+        for (const std::string& part : parts) written[part] = fingerprint(part);
+    }
+
+    void App::swapSound(int track, bool back)
+    {
+        Song& s = session.song;
+        Track& t = s.tracks[static_cast<size_t>(track)];
+        if (t.instrument >= s.instruments.size()) return;
+        const bool drum = t.name == "kick" || t.name == "snare" || t.name == "hat";
+        const char* const* list = drum ? kDrums : kSynths;
+        const u32 count = drum ? kDrumCount : kSynthCount;
+        u32 now = count;
+        for (u32 i = 0; i < count; i++)
+            if (s.instruments[t.instrument].preset == list[i]) now = i;
+        // From a sound that is not in the list (a sample, a voice) it starts at one end.
+        const u32 next = now == count ? (back ? count - 1 : 0) : (now + (back ? count - 1 : 1)) % count;
+        session.remember();
+        Instrument made = s.instruments[t.instrument];
+        if (!setPreset(made, drum ? "drum" : "synth", list[next])) return;
+        made.name = list[next];
+        // Its own instrument: another track sharing the old one keeps it.
+        bool shared = false;
+        for (const Track& other : s.tracks) shared = shared || (&other != &t && other.instrument == t.instrument);
+        if (shared)
+        {
+            const u16 was_ = t.instrument;
+            s.instruments.push_back(std::move(made));
+            t.instrument = static_cast<u16>(s.instruments.size() - 1);
+            for (Note& n : t.notes)
+                if (n.instrument == was_) n.instrument = t.instrument;
+            for (Pattern& p : t.patterns)
+                for (Note& n : p.notes)
+                    if (n.instrument == was_) n.instrument = t.instrument;
+        }
+        else
+        {
+            s.instruments[t.instrument] = std::move(made);
+        }
+        renderer.seek(s, renderer.position());
+        hear(s.instruments[t.instrument], t.name == "bass" ? 36.0f : 60.0f);
+        touched();
+        message = t.name + " now sounds like " + list[next] + ". Undo goes back.";
+    }
+
+    // Every type of tune, a family to a column.
+    void App::stylePicker(float y, float w, float h)
+    {
+        canvas.rect(0, y, w, h, rgb(0x2b3138));
+        constexpr u32 columns = static_cast<u32>(sizeof(kFamilies) / sizeof(kFamilies[0]));
+        const float wide = std::min(190.0f, (w - 16) / columns);
+        for (u32 c = 0; c < columns; c++)
+        {
+            const float x = 8 + c * wide;
+            text(kFamilies[c].name, x + 4, y + 8, rgb(0xd9a05b), true);
+            float by = y + 30;
+            for (const char* const* name = kFamilies[c].styles; name < kFamilies[c].styles + 20 && *name; name++, by += 24)
+                if (button(*name, x, by, wide - 8, 21, std::string(kStyles[composeStyle]) == *name))
+                    for (u32 i = 0; i < kStyleCount; i++)
+                        if (std::string(kStyles[i]) == *name)
+                        {
+                            composeStyle = static_cast<int>(i);
+                            composeBeat = 0;
+                            picking = false;
+                            message = std::string(*name) + " chosen: New tune or Full song writes it.";
+                        }
+        }
+    }
+
+    // In Notepad, which every machine has.
+    void App::openWords()
+    {
+        const std::string path = singerWords();
+        std::wstring line = L"notepad.exe \"";
+        const int n = MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), nullptr, 0);
+        std::wstring wide(static_cast<size_t>(n), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), wide.data(), n);
+        line += wide + L"\"";
+        STARTUPINFOW start{};
+        start.cb = sizeof(start);
+        PROCESS_INFORMATION made{};
+        if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &made))
+        {
+            message = "Write your words in " + path;
+            return;
+        }
+        CloseHandle(made.hThread);
+        CloseHandle(made.hProcess);
+        message = "Write your words, save, then press Sing.";
+    }
+
     void App::frame(float width, float height)
     {
         std::unique_lock<std::mutex> held(lock);
@@ -416,7 +674,9 @@ namespace studio
         shortcuts();
         toolbar(width);
 
-        const float top = 84, status = height - 24;
+        const float top = composing && view != 3 ? 162.0f : 84.0f, status = height - 24;
+        hint.clear();
+        if (top > 84) composer(width, 82);
         const float panel = showEffects ? 290.0f : 0.0f;
         const float main = width - panel;
         const float mixHeight = showMixer ? std::min(268.0f, (status - top) * 0.45f) : 0.0f;
@@ -428,11 +688,17 @@ namespace studio
             boothView(0, top, width, status - top - 2);
             unhand();
         }
+        else if (composing && picking)
+        {
+            stylePicker(top, width, status - top - 2);
+            unhand();
+        }
         else
         {
         if (showRack) rack(0, top, rackWidth - 4, middle - 4);
         if (view == 0) playlist(rackWidth, top, main - rackWidth - 4, middle - 4);
         else if (view == 1) roll(rackWidth, top, main - rackWidth - 4, middle - 4);
+        else if (view == 4) soundView(rackWidth, top, main - rackWidth - 4, middle - 4);
         else flockView(rackWidth, top, main - rackWidth - 4, middle - 4);
         if (view != 2) unhand();
         if (showMixer) mixer(0, top + middle, main - 4, mixHeight - 2);
@@ -440,7 +706,9 @@ namespace studio
         }
 
         canvas.rect(0, status, width, 24, rgb(0x191c20));
-        text(message.substr(0, 180), 10, status + 4, rgb(0xaeb8c4), true);
+        // (A question waiting on a second press shows over what the pointer is on.)
+        const bool told = hint.empty() || !asking.empty();
+        text(told ? message.substr(0, 180) : hint, 10, status + 4, rgb(!asking.empty() ? 0xf0cf7a : told ? 0xaeb8c4 : 0xe6eaf0), true);
 
         if (released)
         {
@@ -541,6 +809,14 @@ namespace studio
             selected = addClip(session.song, "Vocal", std::move(mono), static_cast<u32>(unitsAt(session.song, renderer.position()) / kBeat) * kBeat);
             touched();
         }
+        else if (what == "sound-wav")
+        {
+            const std::string path = dialog(window, L"Recorded sound\0*.wav;*.ogg\0", false, L"wav");
+            released_();
+            if (path.empty()) return;
+            std::lock_guard<std::mutex> lockSong(lock);
+            loadSound(path);
+        }
         else if (what == "font")
         {
             const std::string path = dialog(window, L"SoundFont\0*.sf2\0", false, L"sf2");
@@ -565,7 +841,9 @@ namespace studio
             }
             else if (what == "rewind")
             {
-                renderer.reset();
+                // To the looped section's start, if one is marked.
+                if (renderer.loopEnd > renderer.loopStart) renderer.seek(s, framesAt(s, renderer.loopStart));
+                else renderer.reset();
             }
             else if (what == "undo" || what == "redo")
             {
@@ -609,6 +887,7 @@ namespace studio
             if (!recording)
             {
                 if (!output || !output->listen(true)) { message = "There is no microphone to record from."; return; }
+                boothDrain();
                 take.clear();
                 std::lock_guard<std::mutex> lockSong(lock);
                 takeAt = static_cast<u32>(unitsAt(session.song, renderer.position()));
@@ -771,6 +1050,7 @@ namespace studio
 
             app.output = unseen ? nullptr : nx::createAudioOutput();
             if (app.output && !app.output->start(App::mix, &app)) app.message = "No sound: there is nothing to play on.";
+            app.boothMicrophones();     // the one chosen last time, for the booth and for Record
             if (!openPath.empty()) app.open(openPath);
 
             double looked = 0;
@@ -793,6 +1073,7 @@ namespace studio
                 app.gather();
                 if (app.view != 3) app.boothStop(true);
                 app.boothGather();
+                app.boothMeter();
 
                 std::string dropped;
                 while (platform->takeDropped(dropped))
@@ -922,6 +1203,7 @@ namespace studio
             }
             if (app.output)
             {
+                app.output->listen(false);
                 app.output->stop();
                 nx::destroy(app.output);
             }

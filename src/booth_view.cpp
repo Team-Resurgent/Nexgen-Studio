@@ -49,8 +49,17 @@ namespace studio
         b.heardAt = 0;
         b.fakeAt = 0;
         // Counted in; and the notes with it only if asked, which wants headphones.
-        b.sound = guideSound(b.list[b.at], true, b.guided);
-        message = "Sing when the four clicks are done. Space stops.";
+        const Exercise& e = b.list[b.at];
+        boothDrain();                   // what the meter hadn't taken is no part of the take
+        b.sound = guideSound(e, true, b.guided);
+        // The first note, given over the second and third clicks, and gone before the singing.
+        if (!e.notes.empty())
+        {
+            const std::vector<float> tone = toneSound(e.notes[0].key, e.beat * 1.8f);
+            const size_t from = static_cast<size_t>(e.beat * kRate);
+            for (size_t i = 0; i < tone.size() && from + i < b.sound.size(); i++) b.sound[from + i] += tone[i];
+        }
+        message = "The clicks give you the first note: sing when all four are done. Space stops.";
     }
 
     // Done, or given up: looked over, and kept if it is good.
@@ -60,6 +69,7 @@ namespace studio
         if (!b.recording) return;
         b.recording = false;
         if (output) output->listen(false);
+        b.metering = false;             // the meter opens it again
         {
             std::lock_guard<std::mutex> held(lock);
             b.sound.clear();
@@ -113,6 +123,98 @@ namespace studio
         if (b.take.size() >= want) boothStop(false);
     }
 
+    // What has been heard and not taken, let go: a recording begins from now.
+    void App::boothDrain()
+    {
+        if (!booth.metering) return;
+        booth.metering = false;
+        float old[8192];
+        while (output->heard(old, 8192)) {}
+    }
+
+    // In the booth the chosen microphone is listened to all along, to show that it is the one that hears.
+    void App::boothMeter()
+    {
+        Booth& b = booth;
+        const bool here = view == 3 && !recording;
+        float top = 0;
+        if (b.recording)
+        {
+            for (size_t i = b.take.size() > 800 ? b.take.size() - 800 : 0; i < b.take.size(); i++) top = std::max(top, std::fabs(b.take[i] / 32768.0f));
+        }
+        else if (!here)
+        {
+            if (b.metering && !recording) output->listen(false);
+            b.metering = b.deaf = false;
+        }
+        else if (output)
+        {
+            if (!b.metering && !b.deaf) { b.metering = output->listen(true); b.deaf = !b.metering; }
+            float heard[8192];
+            if (b.metering)
+                for (nx::u32 n; (n = output->heard(heard, 8192)) > 0;)
+                    for (nx::u32 i = 0; i < n; i++) top = std::max(top, std::fabs(heard[i]));
+        }
+        else
+        {
+            for (u32 i = 0; i < 800 && !b.fake.empty(); i++) top = std::max(top, std::fabs(b.fake[(b.fakeMeter++) % b.fake.size()] / 32768.0f));
+        }
+        b.level = std::max(top, b.level * 0.9f);   // up at once, down gently
+    }
+
+    namespace
+    {
+        std::string microphoneFile() { return voicesFolder() + "\\..\\microphone.txt"; }
+    }
+
+    // The microphones there are, and the one kept from last time made the one listened to.
+    void App::boothMicrophones()
+    {
+        Booth& b = booth;
+        nx::AudioOutput* asked = output ? output : nx::createAudioOutput();
+        if (!asked) return;
+        char names[16][128] = {};
+        const u32 count = std::min<u32>(16, asked->devices(true, names, 16));
+        b.microphones.assign(names, names + count);
+        std::string saved;
+        if (readWhole(microphoneFile(), saved)) b.microphone = saved.substr(0, saved.find_first_of("\r\n"));
+        // One no longer plugged in gives way to the system's own.
+        if (std::find(b.microphones.begin(), b.microphones.end(), b.microphone) == b.microphones.end()) b.microphone.clear();
+        if (output) output->choose(true, b.microphone.c_str());
+        else nx::destroy(asked);
+    }
+
+    // "Microphone: ..." with a step either way through those there are.
+    void App::microphonePicker(float x, float y)
+    {
+        Booth& b = booth;
+        text("Microphone", x, y + 4, rgb(0x8d98a6), true);
+        int step = 0;
+        if (button("<", x + 86, y, 26, 22)) step = -1;
+        if (button(">", x + 456, y, 26, 22)) step = 1;
+        canvas.roundRect(x + 116, y, 336, 22, 4, rgb(0x2b323b));
+        std::string shown = b.microphone.empty() ? "Windows' default" : b.microphone;
+        if (shown.size() > 48) shown = shown.substr(0, 46) + "...";
+        text(shown, x + 124, y + 4, rgb(0xe6eaf0), true);
+        // How loud it hears, from -60 dB to full scale.
+        const float loud = std::max(0.0f, std::min(1.0f, 1 + 20 * std::log10(std::max(b.level, 0.000001f)) / 60));
+        canvas.rect(x + 498, y + 5, 240, 12, rgb(0x2b323b));
+        canvas.rect(x + 498, y + 5, 240 * loud, 12, rgb(b.level > 0.97f ? 0xd96a5b : 0x8fd16a));
+        text(b.deaf ? "This one can't be opened" : b.level > 0.01f ? "Hearing you" : "Speak to test it", x + 748, y + 4, rgb(b.deaf ? 0xe8b06a : 0x8d98a6), true);
+        if (!step || b.recording) return;
+        if (b.metering) output->listen(false);  // the meter opens the next one
+        b.metering = b.deaf = false;
+        b.level = 0;
+        boothMicrophones();                     // one may have been plugged in since
+        const int count = static_cast<int>(b.microphones.size()) + 1;
+        const auto found = std::find(b.microphones.begin(), b.microphones.end(), b.microphone);
+        const int now = found == b.microphones.end() ? 0 : static_cast<int>(found - b.microphones.begin()) + 1;
+        const int next = (now + step + count) % count;
+        b.microphone = next ? b.microphones[static_cast<size_t>(next - 1)] : std::string();
+        writeWhole(microphoneFile(), b.microphone + "\n");
+        if (output) output->choose(true, b.microphone.c_str());
+    }
+
     void App::boothView(float x, float y, float w, float h)
     {
         Booth& b = booth;
@@ -130,8 +232,11 @@ namespace studio
             py += 34;
             text("Name of the voice (type it)", px, py, soft, true);
             py += 18;
+            // Typing goes here: lit round its edge, with a caret that blinks.
+            canvas.roundRect(px - 2, py - 2, 324, 30, 5, rgb(0xd9a05b));
             canvas.roundRect(px, py, 320, 26, 4, rgb(0x2b323b));
-            text(b.name + "_", px + 8, py + 5, plain, true);
+            text(b.name, px + 8, py + 5, plain, true);
+            if (std::fmod(platform->seconds(), 1.0) < 0.6) canvas.rect(px + 9 + canvas.measure(*tiny, b.name.c_str()).x, py + 5, 2, 16, rgb(0xffffff));
             for (char c : typed)
             {
                 if (c == 8) { if (!b.name.empty()) b.name.pop_back(); }
@@ -145,7 +250,9 @@ namespace studio
             py += 42;
             if (button(b.agreed ? "x" : "", px, py, 22, 22, b.agreed)) b.agreed = !b.agreed;
             text("This is my own voice, or the singer has agreed in writing to it being learned.", px + 32, py + 4, plain, true);
-            py += 38;
+            py += 34;
+            microphonePicker(px, py);
+            py += 34;
             if (button("Start recording", px, py, 160, 30, false, 0x6b5636))
             {
                 std::string why;
@@ -184,13 +291,15 @@ namespace studio
         }
         canvas.rect(px, py + 22, w - 48, 4, rgb(0x2b323b));
         canvas.rect(px, py + 22, (w - 48) * std::min(1.0f, sung / 1800), 4, rgb(0xd9a05b));
-        py += 40;
+        py += 32;
+        microphonePicker(px, py);
+        py += 34;
         snprintf(line, sizeof(line), "%zu. %s%s", b.at + 1, e.title.c_str(), b.kept[b.at] >= 0 ? "   (kept)" : "");
         text(line, px, py, rgb(0xd9a05b));
         py += 34;
 
         // The words, and the notes under them, along the take's time.
-        const float gx = px, gw = w - 48, gh = std::max(120.0f, std::min(300.0f, h - 280));
+        const float gx = px, gw = w - 48, gh = std::max(120.0f, std::min(300.0f, h - 310));
         const float seconds = e.length();
         const float now = b.recording ? static_cast<float>(b.take.size()) / kRate : -1;
         float low = 200, high = 0;
@@ -211,6 +320,11 @@ namespace studio
             const bool here = now >= n.start && now < n.start + n.length;
             const float nx0 = across(n.start), nw = n.length / seconds * gw;
             canvas.roundRect(nx0 + 1, up(n.key) - 6, std::max(3.0f, nw - 2), 12, 3, rgb(here ? 0xffd9a0 : 0x4f6480));
+            if (!b.recording && pressed && over(nx0, gy, nw, gh))
+            {
+                b.sound = toneSound(n.key, 1.5f);        // (the screen is drawn with the song held)
+                b.soundAt = 0;
+            }
             text(n.text, nx0 + 3, py, here ? rgb(0xffd9a0) : plain, nw < 34);
             if (nw > 40) text(keyName(static_cast<int>(n.key + 0.5f)), nx0 + 3, up(n.key) + 8, soft, true);
         }
@@ -232,6 +346,16 @@ namespace studio
         for (size_t i = b.take.size() > 2400 ? b.take.size() - 2400 : 0; i < b.take.size(); i++) level = std::max(level, std::fabs(b.take[i] / 32768.0f));
         canvas.rect(px, py, 300, 8, rgb(0x2b323b));
         if (b.recording) canvas.rect(px, py, 300 * std::min(1.0f, level), 8, rgb(level > 0.97f ? 0xd96a5b : 0x8fd16a));
+        // Which way to go, while singing a note.
+        if (now >= 0 && !b.trace.empty() && b.trace.back() > 0)
+            for (const SungNote& n : e.notes)
+                if (now >= n.start && now < n.start + n.length)
+                {
+                    float off = b.trace.back() - n.key;
+                    off -= 12 * std::floor(off / 12 + 0.5f);        // an octave away is as good
+                    const bool on = std::fabs(off) < 0.5f;
+                    text(keyName(static_cast<int>(n.key + 0.5f)) + (on ? ": on the note" : off < 0 ? ": sing higher" : ": sing lower"), px + 312, py - 4, rgb(on ? 0x8fd16a : 0xe8b06a));
+                }
         py += 18;
         if (!b.recording && !b.report.says.empty())
         {
@@ -249,6 +373,11 @@ namespace studio
             return hit_;
         };
         if (press(b.recording ? "Stop" : b.kept[b.at] >= 0 || b.pending ? "Record again" : "Record", 120, b.recording, 0x7a4038)) act = b.recording ? "booth-stop" : "booth-record";
+        if (press("Give me the note", 130) && !b.recording && !e.notes.empty())
+        {
+            b.sound = toneSound(e.notes[0].key, 2.5f);
+            b.soundAt = 0;
+        }
         if (press("Hear the notes", 120) && !b.recording) { b.sound = guideSound(e, false, true); b.soundAt = static_cast<size_t>(e.leadIn() * kRate); }
         if (press("Play my take", 110) && !b.recording)
         {
@@ -256,6 +385,14 @@ namespace studio
             if (mine.empty()) readTake(b.voice, e, mine);
             b.sound.clear();
             for (short s : mine) b.sound.push_back(s / 32768.0f);
+            b.soundAt = 0;
+        }
+        if (press("Play it tuned", 110) && !b.recording)
+        {
+            std::vector<short> mine = b.take;
+            if (mine.empty()) readTake(b.voice, e, mine);
+            b.sound.clear();
+            for (short s : tuneTake(e, mine)) b.sound.push_back(s / 32768.0f);
             b.soundAt = 0;
         }
         if (b.pending && press("Keep anyway", 110)) boothKeep();
@@ -268,6 +405,6 @@ namespace studio
             boothForget();
         }
         if (press(b.guided ? "Notes while I sing: on" : "Notes while I sing: off", 170, b.guided)) b.guided = !b.guided;
-        text("\"Notes while I sing\" wants headphones, or the guide gets into the recording.", px, py + 40, soft, true);
+        text("Click a note to hear it. \"Notes while I sing\" wants headphones, or the guide gets into the recording.", px, py + 40, soft, true);
     }
 }

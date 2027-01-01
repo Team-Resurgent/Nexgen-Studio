@@ -40,6 +40,10 @@ https://chiaki.ch". It needs her voicebank and Python with numpy, scipy and onnx
 
 ## Writing helpers
 
+`compose` writes a whole tune of a type (`style`: one of 54, listed in the command) with its drums,
+bass, chords and melody; `part` writes one of them again, another `seed` another way; `song: true` writes a whole song in sections. Then `sing_words` with `words` (lines under `[verse]`, `[chorus]`) gives
+it a vocal. A starting point to edit.
+
 `chords` reports the key and a chord to each bar, worked out from the notes. `suggest` writes a `melody`, `bass`,
 `chords` or `arp` part onto a track, replacing its notes: give `chords` ("Am F C G") and `key` ("A minor") for the first
 part, then leave them out so that later parts follow it. Another `seed`, another take. It is a starting point: listen,

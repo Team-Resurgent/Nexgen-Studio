@@ -2,6 +2,8 @@
 // ui_views.cpp (the channel rack, the playlist, the piano roll, the mixer and the effects).
 #pragma once
 
+#include <map>
+
 #include "booth.h"
 #include "commands.h"
 #include "vocal.h"
@@ -30,7 +32,7 @@ namespace studio
     inline unsigned trackColour(size_t i) { return kTrackColours[i % 8]; }
 
     // What the mouse has hold of.
-    enum class Drag { None, Move, Resize, Draw, Box, Erase, Velocity, Pan, Clip, Block, Point };
+    enum class Drag { None, Move, Resize, Draw, Box, Erase, Velocity, Pan, Clip, Block, Point, Loop };
 
     // The voice booth's state.
     struct Booth
@@ -52,6 +54,11 @@ namespace studio
         size_t soundAt = 0;
         std::vector<short> fake;        // a script's microphone
         size_t fakeAt = 0;
+        std::vector<std::string> microphones;   // as last looked for
+        std::string microphone;                 // the one chosen; empty, the system's own
+        bool metering = false, deaf = false;    // listened to for the meter alone; or it couldn't be
+        float level = 0;                        // the meter's, 0 to 1 of full scale
+        size_t fakeMeter = 0;
     };
 
     struct App
@@ -127,6 +134,12 @@ namespace studio
         bool chordStamp = false;      // a click puts down a chord
         int keyRoot = -1, keyScale = 0;   // the key the helpers write in; -1 worked out from the notes
         int partChoice = -1;          // what Suggest writes; -1 by the track
+        bool composing = false;       // the tune helper's strip is out
+        int composeStyle = 0, composeBeat = 0;
+        bool picking = false;         // the list of tune types is up
+        float composeBusy = 0.5f, composeJumps = 0.3f;
+        nx::u32 composeTake = 0;
+        std::string hint;             // what the button under the pointer does, in place of the message
         nx::u32 takes = 0;            // another press, another take
         int lyricNote = -1;
         bool lyricFresh = false;
@@ -150,6 +163,10 @@ namespace studio
         // booth_view.cpp
         void boothView(float x, float y, float w, float h);
         void boothOpen();
+        void boothMicrophones();
+        void boothDrain();
+        void boothMeter();
+        void microphonePicker(float x, float y);
         void boothForget();
         void boothStart();
         void boothStop(bool abandon);
@@ -166,6 +183,24 @@ namespace studio
         void open(const std::string& path);
         void frame(float width, float height);
         void toolbar(float width);
+        void composer(float width, float y);   // the tune helper's strip
+        // The sound editor (view 4): the selected track's instrument, its knobs and its shape.
+        void soundView(float x, float y, float w, float h);
+        void loadSound(const std::string& path);         // a recording made the selected track's sound
+        void changeSample(const std::string& how);       // reverse, louder, trim, fade
+        std::vector<float> shape;                        // what is drawn of it, and of what it was made
+        std::string shapeOf;
+        bool soundTurned = false;                        // to be tried once the knob is let go
+        // Work of the user's that the helper would write over: asked for a second time before it goes.
+        std::map<std::string, nx::u64> written;    // each part as the helper last left it
+        std::string asking;                    // the button pressed once, waiting for the second
+        double askedAt = 0;
+        nx::u64 fingerprint(const std::string& part) const;
+        std::string yours(const std::vector<std::string>& parts) const;  // those changed by hand since
+        void wrote(const std::vector<std::string>& parts);
+        void swapSound(int track, bool back);  // the track's instrument made the next one, its notes kept
+        void openWords();
+        void stylePicker(float y, float w, float h);
         void shortcuts();
         void perform(const std::string& what);
         void released_();
@@ -197,6 +232,7 @@ namespace studio
         void patternTools(float x, float y);
         void addTrack(const std::string& kind);
         void automation(float x, float y, float w, float h, float gx, float gw, float px);
+        void masterRows(float x, float y, float w, float gx, float gw, float px);   // what the master's effects do along the song
         std::vector<Lane>* lanesShown();
         void showLane(int track, int effect, const std::string& knob);
         void select(int track);

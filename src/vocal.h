@@ -15,6 +15,10 @@ namespace studio
     // The pitch at a point, in Hz; 0 where there is none.
     float pitchAt(const std::vector<short>& mono, size_t at);
 
+    // The pitch moved by so much (2 is an octave up) at each step of kPitchHop frames; pitch is what was found there.
+    constexpr size_t kPitchHop = 480;
+    std::vector<short> shiftPitch(const std::vector<short>& mono, const std::vector<float>& pitch, const std::vector<float>& ratio);
+
     // A recording put on a track of its own, starting so many units in.
     int addClip(Song& song, const std::string& name, std::vector<short> mono, u32 start);
 }

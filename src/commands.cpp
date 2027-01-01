@@ -3,6 +3,7 @@
 #include "gpusynth.h"
 #include "swarm.h"
 #include "singer.h"
+#include "compose.h"
 #include "helpers.h"
 #include "synth.h"
 #include "vocal.h"
@@ -25,10 +26,13 @@ namespace studio
         { "info", "The song: tempo, length, instruments, tracks, their effects and note counts.", R"({"type":"object","properties":{}})" },
         { "presets", "The built-in synths, drums, voices and effects (with their knobs and ranges).", R"({"type":"object","properties":{}})" },
         { "set_song", "Change tempo, length in bars, name, or the loudness to export at (LUFS).", R"({"type":"object","properties":{"bpm":{"type":"number"},"bars":{"type":"integer"},"name":{"type":"string"},"lufs":{"type":"number"}}})" },
-        { "add_track", "Add a track with an instrument: kind synth, drum, voice, cloud (GPU pads), swarm (Murmuration, a flock of GPU voices) or singer (preset chiaki: a DiffSinger voice singing each note's lyric, needs her voicebank and Python) with a preset; soundfont with the .sf2 path and a preset number (see soundfont_presets); or sample with a WAV or Ogg path (played at its own pitch at C4).", R"({"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["synth","drum","voice","sample","cloud","swarm","singer","soundfont"]},"preset":{"type":"string"},"path":{"type":"string"},"volume":{"type":"number","description":"0 to 2"},"pan":{"type":"number","description":"-1 to 1"},"program":{"type":"integer","description":"soundfont: 0 to 127"},"bank":{"type":"integer","description":"soundfont: 0 instruments, 128 drum kits"}},"required":["name","kind"]})" },
+        { "add_track", "Add a track with an instrument: kind synth, drum, voice, cloud (GPU pads), swarm (Murmuration, a flock of GPU voices) or singer (preset chiaki: a DiffSinger voice, or nexgen: our own models that learned from her; each sings the notes' lyrics, needs her voicebank and Python) with a preset; soundfont with the .sf2 path and a preset number (see soundfont_presets); or sample with a WAV or Ogg path (played at its own pitch at C4).", R"({"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["synth","drum","voice","sample","cloud","swarm","singer","soundfont"]},"preset":{"type":"string"},"path":{"type":"string"},"volume":{"type":"number","description":"0 to 2"},"pan":{"type":"number","description":"-1 to 1"},"program":{"type":"integer","description":"soundfont: 0 to 127"},"bank":{"type":"integer","description":"soundfont: 0 instruments, 128 drum kits"}},"required":["name","kind"]})" },
         { "chords", "The song's key and a chord to each bar, worked out from its notes.", R"({"type":"object","properties":{}})" },
         { "suggest", "Write a melody, bass line, chords or arpeggio to go with the song, in place of the track's notes. The key and chords are worked out from the other tracks unless given. Another seed, another take.", R"({"type":"object","properties":{"track":{"type":"string"},"part":{"type":"string","enum":["melody","bass","chords","arp"]},"chords":{"type":"string","description":"a chord to a bar, going round, e.g. \"Am F C G\""},"key":{"type":"string","description":"e.g. \"A minor\" or \"D dorian\""},"seed":{"type":"integer"}},"required":["track","part"]})" },
+        { "compose", "The tune helper: write a whole tune of a type (drums, bass, chords, melody, with its tempo) from rules and chance, or one part of it again with part. Another seed, another tune. Writes the tracks kick, snare, hat, bass, chords and melody, leaving others alone.", R"({"type":"object","properties":{"style":{"type":"string","enum":["eurodance","house","ballad","lofi","chiptune","lullaby","acid","trance","techno","drum and bass","synthwave","trap","pop","rock","disco","funk","reggae","hip hop","club","edm","progressive","ambient","big beat","blood rave","bongo flava","bossa nova","bounce","breakbeat","burundi","celtic","cinematic","country","cyberpunk","darksynth","future bass","garage","goa","hard house","hardstyle","italo","jazz","jungle","keygen","liquid","metal","music box","orchestral","phonk","piano","string quartet","rave","reggaeton","uplifting","vaporwave"],"description":"left out, the one nearest the song's tempo"},"part":{"type":"string","enum":["drums","bass","chords","melody"]},"seed":{"type":"integer"},"busy":{"type":"number","description":"0 sparse to 1 full"},"jumps":{"type":"number","description":"0 step by step to 1 leaping"},"bars":{"type":"integer"},"beat":{"type":"integer","description":"1 to 3: which of the type's drum beats"},"key":{"type":"string","description":"the key's note, C to B"},"song":{"type":"boolean","description":"a whole song: intro, verse, chorus, verse, chorus, bridge, chorus, outro"}}})" },
+        { "sing_words", "Have a singer sing words: writes a \"vocal\" track with a tune fitted to their syllables over the song's chords, and mutes the melody track. Lines under [verse], [chorus], [bridge], each two bars. Write a song with compose first.", R"({"type":"object","properties":{"words":{"type":"string"},"path":{"type":"string","description":"a text file of the words, if words is not given"},"singer":{"type":"string","enum":["nexgen","chiaki"]},"seed":{"type":"integer"}}})" },
         { "soundfont_presets", "What a SoundFont holds: bank, program and name of each.", NX_PATH },
+        { "set_sound", "Shape a synth's or drum's sound. preset changes it first; knobs is an object of knob names to values (synth: wave 0-7 saw square triangle sine fm string organ noise, attack, decay, sustain, release, cutoff, env, resonance, drive, voices, detune, sub, osc2 level, lfo depth and so on; drum: pitch, length, drive, tone).", R"({"type":"object","properties":{"track":{"type":"string"},"preset":{"type":"string"},"knobs":{"type":"object"}},"required":["track"]})" },
         { "set_swarm", "Turn a swarm track's knobs (each 0 to 1): pull, wander, flock, sync, spread; or change its preset. See presets.", R"({"type":"object","properties":{"track":{"type":"string"},"preset":{"type":"string"},"pull":{"type":"number"},"wander":{"type":"number"},"flock":{"type":"number"},"sync":{"type":"number"},"spread":{"type":"number"}},"required":["track"]})" },
         { "write_notes", "Write notes on a track. bar and beat count from 1 (beat may be fractional, 1 to 4.99); beats is the length in beats; key is a name like C4, F#3, Bb2 or a MIDI number (C4 = 60); velocity 0 to 1; lyric is a syllable for a voice.", R"({"type":"object","properties":{"track":{"type":"string"},"pattern":{"type":"string","description":"write into this pattern of the track (made if new); bar and beat are then within it"},"clear":{"type":"boolean"},"notes":{"type":"array","items":{"type":"object","properties":{"bar":{"type":"integer"},"beat":{"type":"number"},"beats":{"type":"number"},"key":{},"velocity":{"type":"number"},"lyric":{"type":"string"}},"required":["bar"]}}},"required":["track","notes"]})" },
         { "write_pattern", "Write a step pattern, sixteenths, repeated over bars: x a hit, X a hard one, o a soft one, anything else a rest. key defaults to C4.", R"({"type":"object","properties":{"track":{"type":"string"},"pattern":{"type":"string"},"steps":{"type":"string"},"from_bar":{"type":"integer"},"bars":{"type":"integer"},"key":{},"clear":{"type":"boolean"},"swing":{"type":"number","description":"0 to 0.5"}},"required":["track","steps"]})" },
@@ -166,7 +170,7 @@ namespace studio
         bool changes(const std::string& name)
         {
             return name.compare(0, 4, "set_") == 0 || name.compare(0, 6, "write_") == 0 || name == "add_track" || name == "autotune"
-                || name == "make_patterns" || name == "suggest" || name == "place_clip" || name == "remove_clip";
+                || name == "make_patterns" || name == "suggest" || name == "compose" || name == "sing_words" || name == "place_clip" || name == "remove_clip";
         }
 
         bool doCommand(Session& session, const std::string& name, const nx::JsonValue& args, std::string& result);
@@ -269,7 +273,7 @@ namespace studio
             for (u32 i = 0; i < kCloudCount; i++) result += std::string(" ") + kClouds[i];
             result += "\nswarm:";
             for (u32 i = 0; i < kSwarmCount; i++) result += std::string(" ") + kSwarms[i];
-            result += std::string("\nsinger: chiaki (DiffSinger; lyrics are words, \"syl-\" joined to the next note, \"+\" holds, \"[hh ah l]\" sounds; ") + kSingerCredit + ")";
+            result += std::string("\nsinger: chiaki nexgen (DiffSinger, and our own; lyrics are words, \"syl-\" joined to the next note, \"+\" holds, \"[hh ah l]\" sounds; ") + kSingerCredit + ")";
             result += "\nswarm knobs (0 to 1; set_swarm, or set_automation without an effect):";
             for (u32 i = 0; i < kSwarmKnobCount; i++) result += std::string("\n- ") + kSwarmKnobs[i].name + ": " + kSwarmKnobs[i].about;
             result += "\neffects (knob low..high, default):\n";
@@ -415,6 +419,33 @@ namespace studio
             result = "key: " + modeName(mode) + "\nchords, a bar each:";
             for (const Chord& c : guessChords(song, mode, -1)) result += " " + chordName(c);
             return true;
+        }
+        if (name == "compose")
+        {
+            Tune tune;
+            tune.style = str(args, "style");
+            tune.part = str(args, "part");
+            tune.seed = static_cast<u32>(std::max(0.0, std::min(1e9, num(args, "seed", 1))));
+            tune.busy = static_cast<float>(num(args, "busy", 0.5));
+            tune.jumps = static_cast<float>(num(args, "jumps", 0.3));
+            tune.bars = static_cast<int>(std::max(1.0, std::min(64.0, num(args, "bars", 8))));
+            tune.beat = static_cast<int>(std::max(0.0, std::min(3.0, num(args, "beat", 0)))) - 1;
+            tune.sections = flag(args, "song", false);
+            const std::string key = str(args, "key");
+            if (!key.empty())
+            {
+                Chord root;
+                if (!parseChord(key, root)) return no("key is a note, C to B");
+                tune.root = root.root;
+            }
+            return compose(song, tune, result);
+        }
+        if (name == "sing_words")
+        {
+            std::string words = str(args, "words");
+            const std::string path = str(args, "path", words.empty() ? singerWords() : std::string());
+            if (words.empty() && !readWhole(path, words)) return no("cannot read " + path);
+            return singWords(song, words, static_cast<u32>(std::max(0.0, std::min(1e9, num(args, "seed", 1)))), str(args, "singer", "nexgen"), wordSyllables, result);
         }
         if (name == "suggest")
         {
@@ -635,6 +666,28 @@ namespace studio
             for (const FontPreset& f : list) result += std::to_string(f.bank) + " " + std::to_string(f.program) + " " + f.name + "\n";
             return true;
         }
+        if (name == "set_sound")
+        {
+            Track* t = track();
+            if (!t) return no(noTrack);
+            if (t->instrument >= song.instruments.size()) return no("that track has no instrument");
+            Instrument& in = song.instruments[t->instrument];
+            const std::string preset = str(args, "preset");
+            if (!preset.empty() && !setPreset(in, in.kind == "drum" ? "drum" : "synth", preset)) return no("there is no preset \"" + preset + "\"; see presets");
+            if (in.kind != "synth" && in.kind != "drum") return no("only a synth or a drum has these knobs");
+            const nx::JsonValue* knobs = args.find("knobs");
+            for (u32 k = 0; knobs && k < knobs->count(); k++)
+            {
+                bool known = false;
+                const SoundKnob* list = in.kind == "drum" ? kDrumKnobs : kSynthKnobs;
+                for (u32 i = 0; i < (in.kind == "drum" ? kDrumKnobCount : kSynthKnobCount); i++) known = known || knobs->key(k) == list[i].name;
+                if (!known) return no("there is no knob \"" + std::string(knobs->key(k)) + "\"");
+                setSoundKnob(in, knobs->key(k), static_cast<float>(knobs->at(k)->number()));
+            }
+            result = "sound set: " + t->name + " is " + in.kind + " " + in.preset;
+            return true;
+        }
+
         if (name == "set_swarm")
         {
             Track* t = track();
@@ -682,7 +735,7 @@ namespace studio
             for (const Track& t : song.tracks)
             {
                 if (t.instrument >= song.instruments.size() || song.instruments[t.instrument].kind != "singer" || t.notes.empty()) continue;
-                credit = std::string("\ncredit it: ") + kSingerCredit;
+                credit = std::string("\ncredit it: ") + singerCredit(song.instruments[t.instrument].preset);
                 if (!singerRemark().empty()) credit += "\n" + singerRemark();
             }
             if (!exportFile(song, str(args, "path"), a, why)) return no(why);

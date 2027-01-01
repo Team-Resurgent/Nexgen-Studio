@@ -12,12 +12,54 @@
 namespace studio
 {
     const char* const kSynths[] = { "piano", "epiano", "bass", "sub", "808", "acid", "reese", "pluck", "lead", "square",
-                                    "supersaw", "pad", "strings", "organ", "bell", "chip", "brass", "flute" };
+                                    "supersaw", "pad", "strings", "organ", "bell", "chip", "brass", "flute",
+                                    "3osc", "fm", "guitar", "harp", "drawbar", "wobble", "wind" };
     const u32 kSynthCount = sizeof(kSynths) / sizeof(kSynths[0]);
     const char* const kDrums[] = { "kick", "snare", "clap", "hat", "openhat", "crash", "ride", "tom", "rim", "shaker", "cowbell", "conga", "boom" };
     const u32 kDrumCount = sizeof(kDrums) / sizeof(kDrums[0]);
     const char* const kVoices[] = { "soprano", "alto", "tenor", "bass", "child", "choir", "robot", "whisper" };
     const u32 kVoiceCount = sizeof(kVoices) / sizeof(kVoices[0]);
+    const char* const kWaves[] = { "saw", "square", "triangle", "sine", "fm", "string", "organ", "noise" };
+    const u32 kWaveCount = sizeof(kWaves) / sizeof(kWaves[0]);
+    const SoundKnob kSynthKnobs[] = {
+        { "wave", 0, 7, "the sound it starts from: four plain waves, FM, a plucked string, organ harmonics or noise" },
+        { "attack", 0.001f, 2, "seconds to come in" },
+        { "decay", 0.02f, 3, "seconds to fall to where it holds" },
+        { "sustain", 0, 1, "how loud a held note stays" },
+        { "release", 0.01f, 3, "seconds to die away once let go" },
+        { "cutoff", 60, 18000, "the filter: lower is duller" },
+        { "env", 0, 6, "octaves the filter opens by at the start of a note" },
+        { "resonance", 0.5f, 8, "how much the filter rings at its cutoff" },
+        { "drive", 0, 4, "distortion" },
+        { "voices", 1, 7, "copies of the main oscillator, for thickness" },
+        { "detune", 0, 60, "how far out of tune the copies are (needs voices above 1)" },
+        { "sub", 0, 1, "a sine an octave down" },
+        { "vibrato", 0, 0.6f, "the pitch wavering" },
+        { "fm ratio", 0.5f, 14, "wave fm: the modulator's pitch against the note's" },
+        { "fm depth", 0, 8, "wave fm: how hard it modulates" },
+        { "damping", 0, 1, "wave string: how quickly the brightness goes" },
+        { "harmonic 2", 0, 1, "wave organ: an octave up" },
+        { "harmonic 3", 0, 1, "wave organ: an octave and a fifth up" },
+        { "harmonic 4", 0, 1, "wave organ: two octaves up" },
+        { "osc2 wave", 0, 3, "a second oscillator's wave" },
+        { "osc2 pitch", -24, 24, "its pitch, semitones from the note" },
+        { "osc2 level", 0, 1, "how loud it is; 0 is off" },
+        { "osc3 wave", 0, 3, "a third oscillator's wave" },
+        { "osc3 pitch", -24, 24, "its pitch, semitones from the note" },
+        { "osc3 level", 0, 1, "how loud it is; 0 is off" },
+        { "noise", 0, 1, "breath and hiss mixed in" },
+        { "lfo rate", 0.1f, 12, "how fast the filter wobbles, times a second" },
+        { "lfo depth", 0, 3, "how far it wobbles, octaves; 0 is off" },
+        { "level", 0.05f, 1, "how loud" },
+    };
+    const u32 kSynthKnobCount = sizeof(kSynthKnobs) / sizeof(kSynthKnobs[0]);
+    const SoundKnob kDrumKnobs[] = {
+        { "pitch", -24, 24, "semitones up or down" },
+        { "length", 0.25f, 4, "how long it rings" },
+        { "drive", 0, 1, "distortion" },
+        { "tone", 200, 20000, "lower is duller" },
+    };
+    const u32 kDrumKnobCount = sizeof(kDrumKnobs) / sizeof(kDrumKnobs[0]);
 
     namespace
     {
@@ -25,7 +67,7 @@ namespace studio
 
         double hz(float key) { return 440.0 * pow(2.0, (key - 69) / 12.0); }
 
-        enum Wave { Saw, Square, Triangle, Sine, Fm };
+        enum Wave { Saw, Square, Triangle, Sine, Fm, Plucked, Organ, Noise };
 
         struct Preset
         {
@@ -39,6 +81,9 @@ namespace studio
             float q;
             float attack, decay, sustain, release;
             float drive, vibrato, fmRatio, fmDepth, level;
+            // What the later ones use; the rest leave them off.
+            float wave2 = 0, pitch2 = 0, level2 = 0, wave3 = 0, pitch3 = 0, level3 = 0;
+            float noise = 0, lfoRate = 4, lfoDepth = 0, damping = 0.4f, h2 = 0.5f, h3 = 0.3f, h4 = 0.2f;
         };
 
         const Preset kPresets[] = {
@@ -61,6 +106,13 @@ namespace studio
             { "chip",     Square,   1, 0,    0,    14000, 0,   0.7f, 0.001f, 0.1f, 0.8f, 0.02f, 0,  0,    0,    0,    0.2f },
             { "brass",    Saw,      3, 8,    0,    700,   2.2f, 0.9f, 0.05f, 0.3f, 0.8f, 0.12f, 0,  0.1f, 0,    0,    0.28f },
             { "flute",    Triangle, 1, 0,    0,    3500,  0,   0.7f, 0.06f,  0.2f, 0.9f, 0.12f, 0,  0.2f, 0,    0,    0.38f },
+            { "3osc",     Saw,      1, 0,    0,    4000,  1.0f, 0.9f, 0.005f, 0.4f, 0.7f, 0.15f, 0, 0,    0,    0,    0.24f, 1, -12, 0.7f, 0, 7, 0.4f },
+            { "fm",       Fm,       1, 0,    0,    12000, 0,   0.7f, 0.003f, 0.8f, 0.5f, 0.2f,  0,  0,    2,    4.0f, 0.3f },
+            { "guitar",   Plucked,  1, 0,    0,    6000,  0,   0.7f, 0.001f, 1.5f, 1.0f, 0.2f,  0,  0,    0,    0,    0.5f },
+            { "harp",     Plucked,  1, 0,    0,    12000, 0,   0.7f, 0.001f, 2.0f, 1.0f, 0.6f,  0,  0,    0,    0,    0.45f, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0.1f },
+            { "drawbar",  Organ,    1, 0,    0,    9000,  0,   0.7f, 0.006f, 0.1f, 1.0f, 0.06f, 0,  0.04f, 0,   0,    0.35f },
+            { "wobble",   Saw,      2, 10,   0.5f, 500,   0,   4.0f, 0.005f, 0.3f, 1.0f, 0.08f, 1.5f, 0,  0,    0,    0.3f, 0, 0, 0, 0, 0, 0, 0, 4, 2.5f },
+            { "wind",     Noise,    1, 0,    0,    900,   1.0f, 3.0f, 0.4f,  1.0f, 0.7f, 0.6f,  0,  0,    0,    0,    0.4f, 0, 0, 0, 0, 0, 0, 0, 0.3f, 1.0f },
         };
 
         const Preset* presetOf(const std::string& name)
@@ -68,6 +120,31 @@ namespace studio
             for (const Preset& p : kPresets)
                 if (name == p.name) return &p;
             return &kPresets[0];
+        }
+
+        // A preset's value for each of the editor's knobs, in their order.
+        void presetKnobs(const Preset& p, float* k)
+        {
+            const float v[] = { static_cast<float>(p.wave), p.attack, p.decay, p.sustain, p.release, p.cutoff, p.envelope, p.q, p.drive,
+                                static_cast<float>(p.unison), p.detune, p.sub, p.vibrato,
+                                // (One turned to fm from another wave still has something to modulate with.)
+                                p.wave == Fm ? p.fmRatio : 2.0f, p.wave == Fm ? p.fmDepth : 2.0f, p.damping, p.h2, p.h3, p.h4,
+                                p.wave2, p.pitch2, p.level2, p.wave3, p.pitch3, p.level3, p.noise, p.lfoRate, p.lfoDepth, p.level };
+            memcpy(k, v, sizeof(v));
+        }
+
+        int synthKnob(const std::string& name)
+        {
+            for (u32 i = 0; i < kSynthKnobCount; i++)
+                if (name == kSynthKnobs[i].name) return static_cast<int>(i);
+            return -1;
+        }
+
+        float turnedKnob(const Instrument& in, const char* name, float otherwise)
+        {
+            for (const Param& p : in.knobs)
+                if (p.name == name) return p.value;
+            return otherwise;
         }
 
         float blep(double t, double dt)
@@ -287,6 +364,50 @@ namespace studio
         }
     }
 
+    float soundKnob(const Instrument& in, const std::string& name)
+    {
+        // The envelope is the instrument's own, turned or not.
+        if (in.kind == "synth")
+        {
+            if (name == "attack") return in.attack;
+            if (name == "decay") return in.decay;
+            if (name == "sustain") return in.sustain;
+            if (name == "release") return in.release;
+        }
+        for (const Param& p : in.knobs)
+            if (p.name == name) return p.value;
+        if (in.kind == "drum") return name == "length" ? 1.0f : name == "tone" ? 20000.0f : 0.0f;
+        float k[sizeof(kSynthKnobs) / sizeof(kSynthKnobs[0])];
+        presetKnobs(*presetOf(in.preset), k);
+        const int at = synthKnob(name);
+        return at < 0 ? 0.0f : k[at];
+    }
+
+    void setSoundKnob(Instrument& in, const std::string& name, float value)
+    {
+        const SoundKnob* knobs = in.kind == "drum" ? kDrumKnobs : kSynthKnobs;
+        const u32 count = in.kind == "drum" ? kDrumKnobCount : kSynthKnobCount;
+        const SoundKnob* knob = nullptr;
+        for (u32 i = 0; i < count; i++)
+            if (name == knobs[i].name) knob = &knobs[i];
+        if (!knob || (in.kind != "drum" && in.kind != "synth")) return;
+        value = std::max(knob->low, std::min(knob->high, value));
+        // A wave and a count of voices are whole numbers.
+        if (name.find("wave") != std::string::npos || name == "voices") value = floorf(value + 0.5f);
+        if (in.kind == "synth" && name == "attack") in.attack = value;
+        else if (in.kind == "synth" && name == "decay") in.decay = value;
+        else if (in.kind == "synth" && name == "sustain") in.sustain = value;
+        else if (in.kind == "synth" && name == "release") in.release = value;
+        else
+        {
+            bool had = false;
+            for (Param& p : in.knobs)
+                if (p.name == name) { p.value = value; had = true; }
+            if (!had) in.knobs.push_back({ name, value });
+        }
+        if (in.kind == "drum") makeDrum(in);
+    }
+
     bool setPreset(Instrument& in, const std::string& kind, const std::string& preset)
     {
         auto among = [&](const char* const* list, u32 count) {
@@ -313,6 +434,7 @@ namespace studio
         }
         if (kind == "synth" && among(kSynths, kSynthCount))
         {
+            in.knobs.clear();
             const Preset& p = *presetOf(preset);
             in.attack = p.attack;
             in.decay = p.decay;
@@ -330,7 +452,11 @@ namespace studio
         in.kind = kind;
         in.preset = preset;
         in.samples.clear();
-        if (kind == "drum") makeDrum(in);
+        if (kind == "drum")
+        {
+            in.knobs.clear();
+            makeDrum(in);
+        }
         return true;
     }
 
@@ -338,46 +464,50 @@ namespace studio
     {
         const std::string& d = in.preset;
         const float seconds = d == "crash" ? 1.6f : d == "ride" ? 1.0f : d == "openhat" || d == "tom" || d == "kick" ? 0.45f : d == "snare" || d == "clap" || d == "conga" || d == "cowbell" ? 0.3f : d == "boom" ? 0.7f : 0.12f;
-        const u32 n = static_cast<u32>(seconds * kRate);
+        const float tune = powf(2.0f, turnedKnob(in, "pitch", 0) / 12.0f);
+        const float stretch = std::max(0.25f, std::min(4.0f, turnedKnob(in, "length", 1)));
+        const float drive = turnedKnob(in, "drive", 0), tone = turnedKnob(in, "tone", 20000);
+        const u32 n = static_cast<u32>(seconds * stretch * kRate);
         auto data = std::make_shared<std::vector<short>>(n);
         SynthVoice v;
-        Svf a, b;
+        Svf a, b, dull;
+        if (tone < 19999) dull.set(tone, 0.7f);
         double phase = 0, m[6] = {};
         static const double kMetal[6] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
-        if (d == "snare") a.set(1800, 0.7f);
-        else if (d == "clap") a.set(1300, 1.4f);
-        else if (d == "shaker") a.set(6500, 2.0f);
-        else if (d == "rim") a.set(1700, 8.0f);
-        else if (d == "cowbell") a.set(800, 2.5f);
-        else a.set(d == "ride" ? 5000.0f : 7500.0f, 0.8f);
-        b.set(9000, 0.7f);
+        if (d == "snare") a.set(1800 * tune, 0.7f);
+        else if (d == "clap") a.set(1300 * tune, 1.4f);
+        else if (d == "shaker") a.set(6500 * tune, 2.0f);
+        else if (d == "rim") a.set(1700 * tune, 8.0f);
+        else if (d == "cowbell") a.set(800 * tune, 2.5f);
+        else a.set((d == "ride" ? 5000.0f : 7500.0f) * tune, 0.8f);
+        b.set(9000 * tune, 0.7f);
         for (u32 i = 0; i < n; i++)
         {
-            const float t = static_cast<float>(i) / kRate;
+            const float t = static_cast<float>(i) / kRate / stretch;
             float out = 0;
             const float white = v.white();
             // Six squares that don't agree: a cymbal's metal.
             float metal = 0;
             for (int k = 0; k < 6; k++)
             {
-                m[k] += kMetal[k] * (d == "ride" ? 6.0 : 8.0) / kRate;
+                m[k] += kMetal[k] * tune * (d == "ride" ? 6.0 : 8.0) / kRate;
                 m[k] -= floor(m[k]);
                 metal += m[k] < 0.5 ? 1.0f : -1.0f;
             }
             metal /= 6;
             if (d == "kick")
             {
-                phase += (46 + 120 * exp(-t * 38)) / kRate;
+                phase += tune * (46 + 120 * exp(-t * 38)) / kRate;
                 out = static_cast<float>(tanh(2.2 * sin(2 * kPi * phase))) * expf(-t * 8) + white * 0.25f * expf(-t * 400);
             }
             else if (d == "tom")
             {
-                phase += (95 + 70 * exp(-t * 20)) / kRate;
+                phase += tune * (95 + 70 * exp(-t * 20)) / kRate;
                 out = static_cast<float>(sin(2 * kPi * phase)) * expf(-t * 9) + white * 0.1f * expf(-t * 60);
             }
             else if (d == "snare")
             {
-                phase += (180 + 60 * exp(-t * 60)) / kRate;
+                phase += tune * (180 + 60 * exp(-t * 60)) / kRate;
                 out = static_cast<float>(sin(2 * kPi * phase)) * 0.6f * expf(-t * 22) + a.high(white) * 0.55f * expf(-t * 15);
             }
             else if (d == "clap")
@@ -388,18 +518,18 @@ namespace studio
             else if (d == "boom")
             {
                 // A hard kick: a long sine driven until it is nearly square.
-                phase += (48 + 190 * exp(-t * 28)) / kRate;
+                phase += tune * (48 + 190 * exp(-t * 28)) / kRate;
                 out = static_cast<float>(tanh(7.0 * sin(2 * kPi * phase))) * expf(-t * 4.5f) + white * 0.2f * expf(-t * 300);
             }
             else if (d == "conga")
             {
-                phase += (210 + 40 * exp(-t * 80)) / kRate;
+                phase += tune * (210 + 40 * exp(-t * 80)) / kRate;
                 out = static_cast<float>(sin(2 * kPi * phase) + 0.25 * sin(2 * kPi * phase * 1.59)) * expf(-t * 13) + white * 0.15f * expf(-t * 150);
             }
             else if (d == "cowbell")
             {
-                m[0] += 540.0 / kRate;
-                m[1] += 800.0 / kRate;
+                m[0] += tune * 540.0 / kRate;
+                m[1] += tune * 800.0 / kRate;
                 out = a.band(static_cast<float>((fmod(m[0], 1.0) < 0.5 ? 1 : -1) + (fmod(m[1], 1.0) < 0.5 ? 1 : -1)) * 0.5f) * (0.5f * expf(-t * 60) + 0.5f * expf(-t * 9)) * 2;
             }
             else if (d == "shaker") out = a.band(white) * 0.9f * std::min(1.0f, t / 0.02f) * expf(-t * 35);
@@ -408,8 +538,10 @@ namespace studio
             {
                 const float fall = d == "hat" ? 60.0f : d == "openhat" ? 9.0f : d == "crash" ? 3.0f : 4.0f;
                 out = (a.high(metal) * 0.9f + b.high(white) * (d == "ride" ? 0.15f : 0.5f)) * expf(-t * fall) * (d == "crash" ? 0.7f : 0.8f);
-                if (d == "ride") out += 0.15f * static_cast<float>(sin(2 * kPi * 3150 * t)) * expf(-t * 3);
+                if (d == "ride") out += 0.15f * static_cast<float>(sin(2 * kPi * 3150 * tune * t)) * expf(-t * 3);
             }
+            if (drive > 0) out = static_cast<float>(tanh((1 + drive * 8) * out) / tanh(1 + drive * 8));
+            if (tone < 19999) out = dull.low(out);
             const float fade = std::min(1.0f, static_cast<float>(n - i) / 200.0f);
             (*data)[i] = static_cast<short>(std::max(-1.0f, std::min(1.0f, out * fade * 0.8f)) * 32767);
         }
@@ -420,15 +552,31 @@ namespace studio
         memset(in.map, 0, sizeof(in.map));
         in.attack = 0;
         in.sustain = 1;
-        in.release = seconds;
+        in.release = seconds * stretch;
     }
 
     bool renderSynth(SynthVoice& v, const Instrument& in, float key, float velocity, const std::string& lyric,
                      u32 held, float* mono, u32 frames)
     {
         if (in.kind == "voice") return renderVoice(v, in, key, velocity, lyric, held, mono, frames);
-        const Preset& p = *presetOf(in.preset);
-        const int n = p.unison;
+        float knob[sizeof(kSynthKnobs) / sizeof(kSynthKnobs[0])];
+        presetKnobs(*presetOf(in.preset), knob);
+        for (const Param& turned : in.knobs)
+        {
+            const int at = synthKnob(turned.name);
+            if (at >= 0) knob[at] = turned.value;
+        }
+        auto of = [&](const char* name) { return knob[synthKnob(name)]; };
+        const int wave = static_cast<int>(of("wave") + 0.5f);
+        const int n = std::max(1, std::min(7, static_cast<int>(of("voices") + 0.5f)));
+        const float detune = of("detune"), under = of("sub"), drive = of("drive"), vibrato = of("vibrato");
+        const float cutoff = of("cutoff"), opening = of("env"), q = of("resonance"), level = of("level");
+        const float ratio = of("fm ratio"), fmDepth = of("fm depth"), damping = of("damping");
+        const float h2 = of("harmonic 2"), h3 = of("harmonic 3"), h4 = of("harmonic 4");
+        const int wave2 = static_cast<int>(of("osc2 wave") + 0.5f), wave3 = static_cast<int>(of("osc3 wave") + 0.5f);
+        const float level2 = of("osc2 level"), level3 = of("osc3 level"), hiss = of("noise");
+        const double apart2 = pow(2.0, of("osc2 pitch") / 12.0), apart3 = pow(2.0, of("osc3 pitch") / 12.0);
+        const float wobble = of("lfo rate"), wobbled = of("lfo depth");
         const float release = std::max(0.003f, in.release);
         const bool is808 = in.preset == "808";
         for (u32 i = 0; i < frames; i++, v.age++)
@@ -438,49 +586,91 @@ namespace studio
             if (v.age > kRate / 20 && e < 0.0001f && in.sustain <= 0) return false;
             const float t = static_cast<float>(v.age) / kRate;
             float k = key;
-            if (p.vibrato > 0) k += p.vibrato * std::min(1.0f, std::max(0.0f, t - 0.25f) / 0.3f) * static_cast<float>(sin(2 * kPi * 5.2 * t));
+            if (vibrato > 0) k += vibrato * std::min(1.0f, std::max(0.0f, t - 0.25f) / 0.3f) * static_cast<float>(sin(2 * kPi * 5.2 * t));
             if (is808) k += 7 * expf(-t * 45);
             const double base = hz(k) / kRate;
             float out = 0;
-            if (p.wave == Fm)
+            if (wave == Plucked)
             {
-                v.mod += base * p.fmRatio;
+                // Karplus and Strong: a burst of noise going round a line as long as the wave, dulled each time.
+                constexpr u32 kRing = 4096;
+                const double period = std::max(2.0, std::min<double>(kRing - 2, 1.0 / base - damping * 0.5));
+                if (v.ring.empty())
+                {
+                    v.ring.assign(kRing, 0.0f);
+                    const u32 length = static_cast<u32>(period) + 2;
+                    for (u32 j = 0; j < length; j++) v.ring[kRing - 1 - j] = v.white();
+                }
+                const double from = v.at + kRing - period;
+                const u32 whole = static_cast<u32>(from);
+                const float part = static_cast<float>(from - whole);
+                const float y = v.ring[whole % kRing] * (1 - part) + v.ring[(whole + 1) % kRing] * part;
+                v.ring[v.at] = (y * (1 - damping * 0.5f) + v.last * damping * 0.5f) * 0.997f;
+                v.last = y;
+                v.at = (v.at + 1) % kRing;
+                out = y;
+            }
+            else if (wave == Noise) out = v.white();
+            else if (wave == Fm)
+            {
+                v.mod += base * ratio;
                 v.mod -= floor(v.mod);
-                const float depth = p.fmDepth * (p.sustain >= 1 ? 1.0f : 0.15f + 0.85f * expf(-t * 5 / std::max(0.05f, p.decay)));
+                const float depth = fmDepth * (in.sustain >= 1 ? 1.0f : 0.15f + 0.85f * expf(-t * 5 / std::max(0.05f, in.decay)));
                 const double bend = depth * sin(2 * kPi * v.mod);
                 for (int u = 0; u < n; u++)
                 {
-                    const double dt = base * pow(2.0, (n > 1 ? (u * 2.0 / (n - 1) - 1) * p.detune : 0) / 1200);
+                    const double dt = base * pow(2.0, (n > 1 ? (u * 2.0 / (n - 1) - 1) * detune : 0) / 1200);
                     v.phase[u] += dt;
                     v.phase[u] -= floor(v.phase[u]);
                     out += static_cast<float>(sin(2 * kPi * v.phase[u] + bend));
                 }
+                out /= sqrtf(static_cast<float>(n));
             }
             else
             {
                 for (int u = 0; u < n; u++)
                 {
-                    const double dt = base * pow(2.0, (n > 1 ? (u * 2.0 / (n - 1) - 1) * p.detune : 0) / 1200);
+                    const double dt = base * pow(2.0, (n > 1 ? (u * 2.0 / (n - 1) - 1) * detune : 0) / 1200);
                     if (v.age == 0) v.phase[u] = fmod(u * 0.381966, 1.0);
                     v.phase[u] += dt;
                     v.phase[u] -= floor(v.phase[u]);
-                    out += oscillate(p.wave, v.phase[u], dt);
+                    if (wave == Organ)
+                    {
+                        const double at = 2 * kPi * v.phase[u];
+                        float sum = static_cast<float>(sin(at));
+                        if (dt * 2 < 0.5) sum += h2 * static_cast<float>(sin(at * 2));
+                        if (dt * 3 < 0.5) sum += h3 * static_cast<float>(sin(at * 3));
+                        if (dt * 4 < 0.5) sum += h4 * static_cast<float>(sin(at * 4));
+                        out += sum / (1 + h2 + h3 + h4) * 1.4f;
+                    }
+                    else out += oscillate(static_cast<Wave>(wave), v.phase[u], dt);
                 }
+                out /= sqrtf(static_cast<float>(n));
             }
-            out /= sqrtf(static_cast<float>(n));
-            if (p.sub > 0)
+            auto beside = [&](double& phase, int shape, double apart, float loud) {
+                if (loud <= 0) return;
+                const double dt = std::min(0.45, base * apart);
+                phase += dt;
+                phase -= floor(phase);
+                out += loud * oscillate(static_cast<Wave>(shape), phase, dt);
+            };
+            beside(v.second, wave2, apart2, level2);
+            beside(v.third, wave3, apart3, level3);
+            if (hiss > 0) out += hiss * v.white();
+            if (under > 0)
             {
                 v.sub += base * 0.5;
                 v.sub -= floor(v.sub);
-                out += p.sub * static_cast<float>(sin(2 * kPi * v.sub));
+                out += under * static_cast<float>(sin(2 * kPi * v.sub));
             }
-            if (p.drive > 0) out = static_cast<float>(tanh(p.drive * out) / tanh(p.drive));
+            if (drive > 0) out = static_cast<float>(tanh(drive * out) / tanh(drive));
             if (v.age % 16 == 0)
             {
-                const float open = p.envelope * expf(-t * 4 / std::max(0.01f, p.decay));
-                v.filter.set(p.cutoff * powf(2.0f, open), p.q);
+                float open = opening * expf(-t * 4 / std::max(0.01f, in.decay));
+                if (wobbled > 0) open += wobbled * static_cast<float>(sin(2 * kPi * wobble * t));
+                v.filter.set(cutoff * powf(2.0f, open), q);
             }
-            mono[i] += v.filter.low(out) * e * velocity * p.level * in.gain;
+            mono[i] += v.filter.low(out) * e * velocity * level * in.gain;
         }
         return true;
     }

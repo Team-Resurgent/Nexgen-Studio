@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <mutex>
 
+#include "compose.h"
 #include "engine.h"
 #include "vocal.h"
 #include "base/json_value.h"
@@ -58,12 +59,12 @@ namespace studio
         }
 
         // Beside the program.
-        std::string helper()
+        std::string helper(const std::string& singer)
         {
             wchar_t path[1024] = {};
             GetModuleFileNameW(nullptr, path, 1023);
             std::string out = narrow(path);
-            return out.substr(0, out.find_last_of("\\/")) + "\\singer\\chiaki.py";
+            return out.substr(0, out.find_last_of("\\/")) + "\\singer\\" + singer + ".py";
         }
 
         // Python, unseen, what it prints gathered. Its exit code, or -1 if it would not start or never ended.
@@ -127,6 +128,36 @@ namespace studio
         }
     }
 
+    std::string singerDictionary() { return singersFolder() + "\\cmudict.dict"; }
+
+    std::string singerWords()
+    {
+        const std::string folder = singersFolder().substr(0, singersFolder().find_last_of('\\'));
+        CreateDirectoryW(wide(folder).c_str(), nullptr);
+        const std::string path = folder + "\\words.txt";
+        if (!isFile(path))
+            writeWhole(path, "# Your song's words: a line to every two bars. Save, then press Sing in the Tune helper.\r\n"
+                "[verse]\r\nI can feel the night alive\r\ncity lights are in your eyes\r\nhold my hand and do not go\r\nwe will dance till we can fly\r\n\r\n"
+                "[chorus]\r\nhigher higher in the sky\r\ntake me up tonight\r\nnever never say goodbye\r\nyou and I will shine\r\n");
+        return path;
+    }
+
+    int wordSyllables(const std::string& word)
+    {
+        static std::string dictionary;
+        static std::once_flag read;
+        std::call_once(read, [] {
+            if (readWhole(singerDictionary(), dictionary)) dictionary.insert(0, "\n");
+        });
+        const size_t at = dictionary.find("\n" + word + " ");
+        if (at == std::string::npos) return guessSyllables(word);
+        // A vowel's sound is the one with a stress number.
+        int count = 0;
+        for (size_t i = at + 1; i < dictionary.size() && dictionary[i] != '\n' && dictionary[i] != '#'; i++)
+            count += dictionary[i] >= '0' && dictionary[i] <= '2';
+        return count ? count : guessSyllables(word);
+    }
+
     std::string singerBank()
     {
         const auto holds = [](const std::string& folder) { return isFile(folder + "\\files\\acoustic.onnx"); };
@@ -149,6 +180,11 @@ namespace studio
             const u8* p = static_cast<const u8*>(data);
             for (size_t i = 0; i < size; i++) h = (h ^ p[i]) * 1099511628211ull;
         };
+        if (track.instrument < song.instruments.size())
+        {
+            const std::string& who = song.instruments[track.instrument].preset;
+            add(who.c_str(), who.size() + 1);
+        }
         for (const Tempo& tempo : song.tempo) add(&tempo, sizeof(tempo));
         add(&song.length, 4);
         for (const Note& n : track.notes)
@@ -182,7 +218,9 @@ namespace studio
         const std::string bank = singerBank();
         if (bank.empty())
             return fail("CHiAKi's voicebank was not found: write its folder into " + singersFolder() + "\\chiaki.txt");
-        const std::string script = helper();
+        // Only the singers there are: the name becomes a file's.
+        const bool ours = track.instrument < song.instruments.size() && song.instruments[track.instrument].preset == "nexgen";
+        const std::string script = helper(ours ? "nexgen" : "chiaki");
         if (!isFile(script)) return fail("the singer's script is missing: " + script);
 
         wchar_t temp[MAX_PATH + 1] = {};
@@ -195,6 +233,11 @@ namespace studio
         nx::jsonQuote(json, bank);
         json += ",\"dictionary\":";
         nx::jsonQuote(json, singersFolder());
+        if (ours)
+        {
+            json += ",\"models\":";
+            nx::jsonQuote(json, singersFolder() + "\\nexgen");
+        }
         json += ",\"cache\":";
         nx::jsonQuote(json, folder);
         char length[64];
@@ -208,7 +251,7 @@ namespace studio
         const bool read = code == 0 && readAudio(wav, mono, why);
         DeleteFileW(wide(job).c_str());
         DeleteFileW(wide(wav).c_str());
-        if (!read) return fail("CHiAKi could not sing: " + (said.empty() ? why : lastLine(said)));
+        if (!read) return fail("the singer could not sing: " + (said.empty() ? why : lastLine(said)));
         for (size_t i = 0; i < mono.size() && i < loop; i++) stereo[i * 2] = stereo[i * 2 + 1] = mono[i] / 32768.0f;
         std::lock_guard<std::mutex> held(g_said);
         g_problem.clear();

@@ -1,0 +1,193 @@
+wait 10
+move 826 21
+down
+wait 2
+up
+wait 6
+move 450 101
+down
+wait 2
+up
+wait 20
+move 200 101
+down
+wait 2
+move 260 101
+wait 3
+up
+wait 8
+move 320 101
+down
+wait 2
+move 370 101
+wait 3
+up
+wait 8
+move 913 21
+down
+wait 2
+up
+wait 15
+cmd add_track {"name":"melody","kind":"synth","preset":"lead"}
+wait 5
+move 968 21
+down
+wait 2
+up
+wait 6
+move 913 21
+down
+wait 2
+up
+wait 6
+move 968 21
+down
+wait 2
+up
+wait 15
+move 450 101
+down
+wait 2
+up
+wait 20
+move 124 137
+down
+wait 2
+up
+wait 6
+move 124 137
+rdown
+wait 2
+rup
+wait 6
+move 258 137
+down
+wait 2
+up
+wait 6
+move 258 137
+rdown
+wait 2
+rup
+wait 6
+move 392 137
+down
+wait 2
+up
+wait 6
+move 392 137
+rdown
+wait 2
+rup
+wait 6
+move 526 137
+down
+wait 2
+up
+wait 6
+move 526 137
+rdown
+wait 2
+rup
+wait 6
+move 660 137
+down
+wait 2
+up
+wait 6
+move 660 137
+rdown
+wait 2
+rup
+wait 6
+move 794 137
+down
+wait 2
+up
+wait 6
+move 794 137
+rdown
+wait 2
+rup
+wait 6
+move 1038 58
+down
+wait 2
+up
+wait 6
+move 1113 58
+down
+wait 2
+up
+wait 15
+move 962 58
+down
+wait 2
+up
+wait 6
+move 535 101
+down
+wait 2
+up
+wait 20
+move 695 101
+down
+wait 2
+up
+wait 6
+move 752 101
+down
+wait 2
+up
+wait 6
+move 815 101
+down
+wait 2
+up
+wait 6
+move 917 101
+down
+wait 2
+up
+wait 6
+move 1201 177
+down
+wait 2
+up
+wait 6
+move 1121 242
+down
+wait 2
+up
+wait 10
+move 1150 246
+down
+wait 2
+move 1300 246
+wait 3
+up
+wait 8
+move 1150 303
+down
+wait 2
+move 1250 303
+wait 3
+up
+wait 8
+move 913 21
+down
+wait 2
+up
+wait 6
+move 913 21
+down
+wait 2
+up
+wait 6
+move 1333 203
+down
+wait 2
+up
+wait 10
+cmd set_track {"track":"melody","volume":0.5}
+wait 5

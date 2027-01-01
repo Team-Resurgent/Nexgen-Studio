@@ -539,12 +539,26 @@ namespace studio
 
         for (u32 done = 0; done < frames;)
         {
-            if (m_position >= loop)
+            // Round again at the section's end if one is marked, else at the song's. Less than a frame short is there:
+            // a block of no frames would go nowhere for ever.
+            const bool section = loopEnd > loopStart && loopStart < song.length;
+            const double sectionFrom = section ? std::floor(framesAt(song, loopStart)) : 0.0;
+            const double sectionTo = section ? std::min(loop, std::floor(framesAt(song, std::min(loopEnd, song.length)))) : loop;
+            // Played on past the section, it goes on to the song's end first.
+            double end = m_position <= sectionTo ? sectionTo : loop;
+            if (end - m_position < 1)
             {
-                m_position = 0;
-                for (TrackState& t : s.tracks) t.next = 0;
+                m_position = sectionFrom;
+                for (size_t t = 0; t < s.tracks.size(); t++)
+                {
+                    const std::vector<Note>& notes = song.tracks[t].notes;
+                    size_t& next = s.tracks[t].next;
+                    next = 0;
+                    while (section && next < notes.size() && notes[next].start < loopStart) next++;
+                }
+                end = sectionTo;
             }
-            const u32 count = static_cast<u32>(std::min<double>(std::min(kBlock, frames - done), loop - m_position));
+            const u32 count = std::max(1u, static_cast<u32>(std::min<double>(std::min(kBlock, frames - done), end - m_position)));
             float* out = stereo + done * 2;
             memset(out, 0, sizeof(float) * 2 * count);
             const double unit = unitsAt(song, m_position);

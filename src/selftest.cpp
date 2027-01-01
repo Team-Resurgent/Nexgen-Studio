@@ -7,6 +7,7 @@
 #include "gpusynth.h"
 #include "helpers.h"
 #include "singer.h"
+#include "compose.h"
 #include "swarm.h"
 #include "synth.h"
 #include "vocal.h"
@@ -270,6 +271,265 @@ namespace studio
             bakeSwarms(song);
             check(*song.tracks[0].baked == *untouched, "cleared, it flies as before");
         }
+        // Every effect's every knob is heard, on the master and on a track, and so is a lane drawn for it.
+        {
+            Song song;
+            song.length = kBar * 2;
+            auto part = [&](const char* kind, const char* preset, float key, u32 every, u32 length) {
+                Instrument in;
+                setPreset(in, kind, preset);
+                song.instruments.push_back(in);
+                Track t;
+                t.name = preset;
+                t.instrument = static_cast<u16>(song.instruments.size() - 1);
+                for (u32 at = 0; at < song.length; at += every)
+                {
+                    Note n;
+                    n.start = at;
+                    n.length = length;
+                    n.key = key;
+                    n.instrument = t.instrument;
+                    t.notes.push_back(n);
+                }
+                song.tracks.push_back(t);
+            };
+            part("drum", "kick", 60, kBeat, kBeat / 2);
+            part("drum", "hat", 60, kBeat / 2, kBeat / 4);
+            part("synth", "supersaw", 60, kBeat * 2, kBeat);
+            auto heard = [&]() {
+                std::vector<float> out(static_cast<size_t>(framesAt(song, song.length)) * 2);
+                Renderer r;
+                r.render(song, out.data(), static_cast<u32>(out.size() / 2), true);
+                return out;
+            };
+            auto differ = [](const std::vector<float>& a, const std::vector<float>& b) {
+                for (size_t i = 0; i < a.size() && i < b.size(); i++)
+                    if (fabsf(a[i] - b[i]) > 0.005f) return true;
+                return false;
+            };
+            const std::vector<float> dry = heard();
+            for (u32 k = 0; k < kEffectCount; k++)
+                for (int where = 0; where < 2; where++)
+                {
+                    const EffectKind& kind = kEffects[k];
+                    std::vector<Effect>& chain = where ? song.tracks[2].effects : song.master;
+                    const std::string name = std::string(kind.type) + (where ? " on a track" : " on the master");
+                    chain = { newEffect(kind.type) };
+                    if (std::string(kind.type) != "eq") check(differ(heard(), dry), (name + " is heard as it is added").c_str());
+                    for (const auto& knob : kind.knobs)
+                    {
+                        if (!knob.name) continue;
+                        const std::string what = name + ": " + knob.name;
+                        chain = { newEffect(kind.type) };
+                        // A sweep's length means nothing with nowhere to sweep to.
+                        if (what.find("sweepBars") != std::string::npos) chain[0].set("sweepTo", 9000);
+                        const float low = std::string(knob.name) == "sweepTo" ? 200.0f : knob.low;
+                        chain[0].set(knob.name, low);
+                        const std::vector<float> at = heard();
+                        chain[0].set(knob.name, knob.high);
+                        check(differ(at, heard()), (what + " is heard").c_str());
+                        chain[0].set(knob.name, low);
+                        Lane lane;
+                        lane.knob = knob.name;
+                        lane.keys = { { 0, knob.high } };
+                        chain[0].lanes = { lane };
+                        check(differ(at, heard()), (what + " follows its lane").c_str());
+                    }
+                    chain.clear();
+                }
+        }
+        // Played from a part of a frame short of the end, it goes round (it once stood there for ever).
+        {
+            Song song;
+            song.length = kBar;
+            Renderer r;
+            std::vector<float> block(2048);
+            r.seek(song, framesAt(song, song.length) - 0.5);
+            r.render(song, block.data(), 1024);
+            check(r.position() < 2048, "the end of a song is got past");
+            // A marked section goes round and round.
+            song.length = kBar * 4;
+            r.loopStart = kBar;
+            r.loopEnd = kBar * 2;
+            r.seek(song, framesAt(song, kBar * 2) - 100.25);
+            r.render(song, block.data(), 1024);
+            check(r.position() >= framesAt(song, kBar) - 1 && r.position() < framesAt(song, kBar) + 1024, "a looped section starts again at its end");
+
+            // Landing exactly on the end is the end too (it once played on to the end of the song).
+            r.seek(song, framesAt(song, kBar * 2) - 1024);
+            r.render(song, block.data(), 1024);
+            r.render(song, block.data(), 1024);
+            check(r.position() == framesAt(song, kBar) + 1024, "a loop that ends on a block goes round");
+        }
+        // Every sound sounds, every knob of the editor is heard, and a turned one is saved.
+        {
+            auto played = [](const Instrument& in) {
+                std::vector<float> mono(kRate, 0.0f);
+                SynthVoice voice;
+                renderSynth(voice, in, 57, 0.8f, "", kRate / 2, mono.data(), static_cast<u32>(mono.size()));
+                return mono;
+            };
+            auto loud = [](const std::vector<float>& a) {
+                float top = 0;
+                for (float s : a) top = std::max(top, fabsf(s));
+                return top;
+            };
+            auto differ = [](const std::vector<float>& a, const std::vector<float>& b) {
+                for (size_t i = 0; i < a.size() && i < b.size(); i++)
+                    if (fabsf(a[i] - b[i]) > 0.002f) return true;
+                return a.size() != b.size();
+            };
+            for (u32 i = 0; i < kSynthCount; i++)
+            {
+                Instrument in;
+                setPreset(in, "synth", kSynths[i]);
+                check(loud(played(in)) > 0.02f, (std::string(kSynths[i]) + " sounds").c_str());
+            }
+            for (u32 i = 0; i < kSynthKnobCount; i++)
+            {
+                const std::string name = kSynthKnobs[i].name;
+                Instrument in;
+                setPreset(in, "synth", "lead");
+                // Some knobs mean something only beside others.
+                auto with = [&](const char* knob, float value) { setSoundKnob(in, knob, value); };
+                with("cutoff", 900);
+                if (name == "fm ratio" || name == "fm depth") with("wave", 4);
+                if (name == "damping") with("wave", 5);
+                if (name.compare(0, 8, "harmonic") == 0) with("wave", 6);
+                if (name == "osc2 wave" || name == "osc2 pitch") with("osc2 level", 0.8f);
+                if (name == "osc3 wave" || name == "osc3 pitch") with("osc3 level", 0.8f);
+                if (name == "lfo rate") with("lfo depth", 2);
+                if (name == "decay" || name == "sustain") with("sustain", 0.5f);
+                setSoundKnob(in, name, kSynthKnobs[i].low);
+                const std::vector<float> low = played(in);
+                setSoundKnob(in, name, kSynthKnobs[i].high);
+                check(differ(low, played(in)), ("the synth's " + name + " is heard").c_str());
+            }
+            for (u32 i = 0; i < kDrumKnobCount; i++)
+            {
+                Instrument in;
+                setPreset(in, "drum", "snare");
+                setSoundKnob(in, kDrumKnobs[i].name, kDrumKnobs[i].low);
+                const std::vector<short> low = *in.samples[0].data;
+                setSoundKnob(in, kDrumKnobs[i].name, kDrumKnobs[i].high);
+                check(low != *in.samples[0].data, (std::string("the drum's ") + kDrumKnobs[i].name + " is heard").c_str());
+            }
+            Song song;
+            song.length = kBar;
+            Instrument drum, synth;
+            setPreset(drum, "drum", "kick");
+            setSoundKnob(drum, "pitch", 7);
+            setPreset(synth, "synth", "guitar");
+            setSoundKnob(synth, "damping", 0.8f);
+            song.instruments = { drum, synth };
+            for (u16 i = 0; i < 2; i++)
+            {
+                Track t;
+                t.name = i ? "g" : "k";
+                t.instrument = i;
+                Note n;
+                n.instrument = i;
+                t.notes.push_back(n);
+                song.tracks.push_back(t);
+            }
+            std::string why;
+            Song back;
+            check(saveSong(song, "selftest_sound.nxsong", why) && loadSong(back, "selftest_sound.nxsong", why) && renderPlain(back) == renderPlain(song),
+                  "turned knobs are saved and loaded");
+            remove("selftest_sound.nxsong");
+        }
+        // The tune helper.
+        {
+            for (u32 s = 0; s < kStyleCount; s++)
+            {
+                Song song, again;
+                std::string said;
+                Tune tune;
+                tune.style = kStyles[s];
+                tune.seed = 7;
+                check(compose(song, tune, said) && song.tracks.size() == 6 && song.length == 8 * kBar, "a tune of each type is written");
+                compose(again, tune, said);
+                bool same = true, fitting = false;
+                for (size_t t = 0; t < song.tracks.size(); t++)
+                {
+                    same = same && song.tracks[t].notes.size() == again.tracks[t].notes.size();
+                    for (size_t n = 0; same && n < song.tracks[t].notes.size(); n++)
+                        same = song.tracks[t].notes[n].key == again.tracks[t].notes[n].key && song.tracks[t].notes[n].start == again.tracks[t].notes[n].start;
+                }
+                // Any key will do (a minor one has its relative major's notes): a guess at which can be wrong.
+                for (int root = 0; !fitting && root < 12; root++)
+                {
+                    fitting = true;
+                    for (size_t t = 3; t < 6 && t < song.tracks.size(); t++)
+                        for (const Note& n : song.tracks[t].notes) fitting = fitting && inScale({ root, 0 }, static_cast<int>(n.key));
+                }
+                check(same, "the same seed writes the same tune");
+                check(fitting, (std::string("bass, chords and melody keep to one key: ") + kStyles[s]).c_str());
+                check(!song.tracks[5].notes.empty() && !song.tracks[3].notes.empty(), "with a melody and a bass");
+                const std::vector<Note> kick = song.tracks[0].notes, melody = song.tracks[5].notes;
+                Tune other = tune;
+                other.part = "melody";
+                other.seed = 8;
+                check(compose(song, other, said) && song.tracks.size() == 6 && song.tracks[0].notes.size() == kick.size(), "one part is written again alone");
+                bool changed = song.tracks[5].notes.size() != melody.size();
+                for (size_t n = 0; !changed && n < melody.size(); n++)
+                    changed = melody[n].key != song.tracks[5].notes[n].key || melody[n].start != song.tracks[5].notes[n].start;
+                check(changed, "and comes out another way");
+            }
+            {
+                Song song;
+                std::string said;
+                Tune tune;
+                tune.style = "house";
+                tune.sections = true;
+                check(compose(song, tune, said) && song.length == 56 * kBar, "a whole song is written");
+                const Track& melody = song.tracks[5];
+                check(melody.clips.size() == 8 && melody.patterns.size() == 5, "in sections, like ones one pattern");
+                auto between = [&](u32 from, u32 bars) {
+                    std::string out;
+                    for (const Note& n : song.tracks[5].notes)
+                        if (n.start >= from * kBar && n.start < (from + bars) * kBar) out += std::to_string(n.start - from * kBar) + ":" + std::to_string(static_cast<int>(n.key)) + " ";
+                    return out;
+                };
+                check(between(12, 8) == between(28, 8) && between(12, 8) != between(4, 8) && between(0, 4).empty(), "the chorus comes back, unlike the verse, after a tuneless intro");
+                Tune again = tune;
+                again.sections = false;
+                again.part = "bass";
+                again.seed = 5;
+                check(compose(song, again, said) && song.tracks[3].clips.size() == 8 && song.length == 56 * kBar, "a part written again keeps the sections");
+            }
+            {
+                Song song;
+                std::string said;
+                Tune tune;
+                tune.style = "pop";
+                tune.sections = true;
+                compose(song, tune, said);
+                auto count = [](const std::string& w) { return guessSyllables(w); };
+                check(guessSyllables("time") == 1 && guessSyllables("little") == 2 && guessSyllables("tonight") == 2, "syllables are counted");
+                check(singWords(song, "[verse]\nhold my hand tonight\n[chorus]\nhigher in the sky\n", 3, "nexgen", count, said), "words are sung");
+                const Track& vocal = song.tracks.back();
+                check(vocal.name == "vocal" && vocal.notes.size() == 5 * 8 + 5 * 12 && song.tracks[5].mute, "every syllable a note, the melody muted");
+                check(vocal.notes[3].lyric == "ton-" && vocal.notes[4].lyric == "ight" && vocal.notes.front().start >= 4 * kBar, "a long word joined up, after the intro");
+                float low = 127, high = 0;
+                for (const Note& n : vocal.notes) { low = std::min(low, n.key); high = std::max(high, n.key); }
+                check(low >= 52 && high <= 76, "in a range a voice is comfortable in");
+                check(!singWords(song, "  \n", 3, "nexgen", count, said), "no words, nothing sung");
+            }
+            {
+                u32 listed = 0;
+                bool known = true;
+                for (const StyleFamily& family : kFamilies)
+                    for (const char* const* name = family.styles; name < family.styles + 20 && *name; name++, listed++)
+                        known = known && std::any_of(std::begin(kStyles), std::end(kStyles), [&](const char* s) { return std::string(s) == *name; });
+                check(known && listed == kStyleCount, "every type is in one family");
+            }
+            Song song;
+            std::string said;
+            Tune tune;
+            tune.style = "polka";
+            check(!compose(song, tune, said) && song.tracks.empty(), "only the types there are");
+        }
         // A singer: a track of her own, whose line is made again when a word of it changes. (The singing itself needs her
         // voicebank and Python, so is not tried here.)
         {
@@ -277,6 +537,7 @@ namespace studio
             Instrument in;
             check(setPreset(in, "singer", "chiaki"), "there is a singer");
             check(!setPreset(in, "singer", "nobody"), "and only the ones there are");
+            check(setPreset(in, "singer", "nexgen") && setPreset(in, "singer", "chiaki"), "and our own voice is one");
             song.instruments.push_back(in);
             Track t;
             t.name = "v";
@@ -339,6 +600,27 @@ namespace studio
                 if (n.start / kBar == 2) second.push_back(n.length);
             }
             check(first == second, "a tune's rhythm comes round again");
+        }
+        // The booth gives the note: the pitch asked for, for as long as asked.
+        {
+            const std::vector<float> tone = toneSound(57, 1.0f);
+            std::vector<short> heard;
+            for (float v : tone) heard.push_back(static_cast<short>(v * 32767));
+            check(tone.size() == kRate && std::fabs(pitchAt(heard, kRate / 4) - 220.0f) < 2, "the note given is the note asked for");
+        }
+        // A flat, quiet take played tuned: on the note asked for and brought up, the same length.
+        {
+            Exercise e;
+            e.notes.push_back({ 0.5f, 2.0f, 57, "ah", "AA" });
+            std::vector<short> flat(kRate * 3, 0);
+            for (size_t i = kRate / 2; i < kRate * 5 / 2; i++)
+                for (int h = 1; h <= 3; h++)
+                    flat[i] = static_cast<short>(flat[i] + 1500.0 / h * std::sin(2 * 3.141592653589793 * 196.0 * h * i / kRate));
+            const std::vector<short> tuned = tuneTake(e, flat);
+            int top = 0;
+            for (short s : tuned) top = std::max(top, std::abs(static_cast<int>(s)));
+            check(tuned.size() == flat.size() && std::fabs(pitchAt(tuned, kRate * 3 / 2) - 220.0f) < 3, "a flat take is played on the note");
+            check(top > 26000, "a quiet take is played louder");
         }
         // Flown as it plays: asked for at the pace of playing, it keeps up, goes round the loop, and a knob turned is soon
         // heard.

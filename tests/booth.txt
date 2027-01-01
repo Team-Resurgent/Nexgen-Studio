@@ -1,0 +1,43 @@
+wait 10
+move 730 22
+down
+wait 2
+up
+wait 5
+type Test
+wait 5
+move 34 314
+down
+wait 2
+up
+wait 5
+move 103 386
+down
+wait 2
+up
+wait 10
+move 216 630
+down
+wait 2
+up
+wait 10
+move 812 382
+down
+wait 2
+up
+wait 10
+move 69 630
+down
+wait 2
+up
+wait 60
+move 591 630
+down
+wait 2
+up
+wait 10
+move 493 144
+down
+wait 2
+up
+wait 30

@@ -4,6 +4,8 @@
 
 #include "song.h"
 
+#include <vector>
+
 namespace studio
 {
     extern const char* const kSynths[];
@@ -12,6 +14,24 @@ namespace studio
     extern const u32 kDrumCount;
     extern const char* const kVoices[];
     extern const u32 kVoiceCount;
+
+    // The waves a synth can be made of; an oscillator beside the main one has the first four.
+    extern const char* const kWaves[];
+    extern const u32 kWaveCount;
+
+    // A slider of the sound editor.
+    struct SoundKnob
+    {
+        const char* name;
+        float low, high;
+        const char* about;
+    };
+    extern const SoundKnob kSynthKnobs[], kDrumKnobs[];
+    extern const u32 kSynthKnobCount, kDrumKnobCount;
+    // A synth's or drum's knob: as it has been turned, else as its preset has it.
+    float soundKnob(const Instrument& instrument, const std::string& name);
+    // Turned; a drum's sample is made again.
+    void setSoundKnob(Instrument& instrument, const std::string& name, float value);
 
     // Sets an instrument to be one of them; false if there is none of that name.
     bool setPreset(Instrument& instrument, const std::string& kind, const std::string& preset);
@@ -40,7 +60,10 @@ namespace studio
     // One note of a synth or a singer as it plays.
     struct SynthVoice
     {
-        double phase[7] = {}, sub = 0, mod = 0;
+        double phase[7] = {}, sub = 0, mod = 0, second = 0, third = 0;
+        std::vector<float> ring;    // a plucked string's
+        u32 at = 0;
+        float last = 0;
         float env = 0, fromRelease = 0, released = 0;
         u32 age = 0;         // frames
         u32 noise = 0x12345;

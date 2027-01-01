@@ -93,6 +93,11 @@ Takes are kept in `Documents\Nexgen Studio\voices\<name>\takes` (or under `NEXGE
 each, beside a `.json` saying which syllables and sounds (ARPAbet) were asked for and when. The times are as asked, not yet
 as sung. **Learning a voice from them is not built yet.**
 
+Pick the **Microphone** at the top; the bar beside it moves when that one hears you. The choice is kept, and Record uses it too. The four clicks give you the first
+note, **Give me the note** plays it again, a click on any note plays that one, and while you sing it says whether to
+go higher or lower. **Play it tuned** plays your take moved onto the notes and brought up to a normal level; the take
+that is kept stays as you sang it.
+
 ## For an AI
 
 `nexgen-studio --mcp` is an MCP server, and `skill/SKILL.md` a skill that says how to use it. For Claude Code:
@@ -131,6 +136,16 @@ Her terms (in the bank's `terms.txt`): credit "Vocal: CHiAKi (DiffSinger)" with 
 or her voice, do not share the bank on its own, and tell voice@chiaki.ch if a work that embeds it charges its users.
 
 ## Writing helpers
+
+**Tune helper**, in the toolbar, writes a whole tune of a type (54 types, from eurodance and jungle to bossa nova and string quartet):
+drums, bass, chords and melody, from rules of music and chance, with no AI in it. **busy** and **jumps** say how full the
+tune is and how far it leaps. Write any part again until it suits, or step through the type's drum beats; **Undo** goes
+back. **Edit** in the Track panel opens the sound editor: every knob of a synth or drum, your own WAV, and its shape. Drag along the playlist's ruler to loop a section (right-click it to stop). The **sounds** row changes any part's instrument by clicking it (right-click goes back) and keeps the notes. **Full song** writes intro, verse, chorus, verse, chorus, bridge, chorus and outro, each a pattern on the
+playlist. The `compose` command does the same.
+
+**Words...** opens a text file for your lyrics (`[verse]`, `[chorus]`, `[bridge]`; a line to two bars) and **Sing** has
+our voice (`nexgen`) sing them, on a tune fitted to their syllables over the song's chords. The `sing_words` command
+does the same.
 
 In the piano roll: **Scale** shades the notes outside the key (worked out from the song, or chosen with **key:**),
 **Chord** makes a click put down the key's chord, and **Suggest** writes a melody, bass line, chords or arpeggio to fit
